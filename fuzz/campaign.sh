@@ -12,7 +12,8 @@ minutes=${2:?usage: campaign.sh <target> <minutes> [workers]}
 workers=${3:-4}
 
 cd "$(dirname "$0")/.."
-./fuzz/seed-corpus.sh
+# These crates keep their seed corpora checked in, so there is nothing to build.
+[ ! -x ./fuzz/seed-corpus.sh ] || ./fuzz/seed-corpus.sh
 
 # Fork-mode children write fuzz-N.log into the current directory.
 mkdir -p fuzz/logs
