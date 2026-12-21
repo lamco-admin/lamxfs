@@ -253,3 +253,117 @@ fn symlink_size_past_the_format_limit_is_refused() {
         assert_eq!(token(&err), "symlink_too_long", "size {size}: {err:?}");
     }
 }
+
+/// Decode the inode's extent list, and write it back from `extents`.
+fn extents_of(img: &Img, ino: u64) -> Vec<(u64, u64, u64)> {
+    let at = img.inode_off(ino);
+    let nextents = nextents_at(img, ino);
+    (0..nextents)
+        .map(|i| {
+            let rec = img.get(at + 176 + i * 16, 16);
+            let l0 = u64::from_be_bytes(rec[..8].try_into().unwrap());
+            let l1 = u64::from_be_bytes(rec[8..].try_into().unwrap());
+            (
+                (l0 >> 9) & ((1 << 54) - 1),
+                ((l0 & 0x1ff) << 43) | (l1 >> 21),
+                l1 & ((1 << 21) - 1),
+            )
+        })
+        .collect()
+}
+
+/// Where the inode keeps its extent count: the 64-bit field when the inode
+/// carries the large-count flag, the 32-bit one otherwise.
+fn nextents_at(img: &Img, ino: u64) -> usize {
+    let at = img.inode_off(ino);
+    let flags2 = u64::from_be_bytes(img.get(at + 120, 8).try_into().unwrap());
+    if flags2 & (1 << 4) != 0 {
+        u64::from_be_bytes(img.get(at + 24, 8).try_into().unwrap()) as usize
+    } else {
+        img.be32(at + 76) as usize
+    }
+}
+
+fn set_extents(img: &mut Img, ino: u64, extents: &[(u64, u64, u64)]) {
+    let at = img.inode_off(ino);
+    let mut fork = Vec::new();
+    for &(off, block, count) in extents {
+        fork.extend_from_slice(&(off << 9 | block >> 43).to_be_bytes());
+        fork.extend_from_slice(&(block << 21 | count).to_be_bytes());
+    }
+    img.set(at + 176, &fork);
+    let flags2 = u64::from_be_bytes(img.get(at + 120, 8).try_into().unwrap());
+    if flags2 & (1 << 4) != 0 {
+        img.set(at + 24, &(extents.len() as u64).to_be_bytes());
+    } else {
+        img.set(at + 76, &(extents.len() as u32).to_be_bytes());
+    }
+    img.seal_inode(ino);
+}
+
+fn dir_names(fs: &mut Xfs<Img>, path: &[u8]) -> Result<Vec<String>, Error> {
+    let mut names: Vec<String> = fs
+        .read_dir(Path::new(path))?
+        .into_iter()
+        .map(|e| String::from_utf8(e.name).unwrap())
+        .collect();
+    names.sort();
+    Ok(names)
+}
+
+fn expected_names() -> Vec<String> {
+    (1..=400)
+        .map(|i| format!("long-entry-name-padding-to-make-a-big-directory-{i:04}"))
+        .collect()
+}
+
+/// `/d` has 8 KiB directory blocks of two fs-blocks. Move the second fs-block
+/// of the first one to a free block, so the directory block is in two extents.
+fn split_first_dir_block(img: &mut Img) -> u64 {
+    let ino = ino_of(img, b"/d");
+    let mut extents = extents_of(img, ino);
+    let (off, block, count) = extents[0];
+    assert_eq!((off, count % 2), (0, 0), "first extent starts the directory");
+    let bs = img.block_size();
+    let (moved_from, moved_to) = (img.block_off(block + 1), img.block_off(img.ag_blocks() - 4));
+    assert!(img.get(moved_to, bs).iter().all(|&b| b == 0), "spare block is free");
+    let content = img.get(moved_from, bs);
+    img.set(moved_to, &content);
+    img.set(moved_from, &vec![0xAA; bs]);
+    let moved_fsbno = img.fsbno(moved_to);
+    extents[0] = (0, block, 1);
+    extents.insert(1, (1, moved_fsbno, 1));
+    if count > 2 {
+        extents.insert(2, (2, block + 2, count - 2));
+    }
+    set_extents(img, ino, &extents);
+    ino
+}
+
+#[test]
+fn directory_with_8k_blocks_lists_every_name() {
+    let mut fs = Img::new(dirblk8k()).open().unwrap();
+    assert_eq!(dir_names(&mut fs, b"/d").unwrap(), expected_names());
+}
+
+#[test]
+fn directory_block_split_across_extents_is_assembled() {
+    // Linux splits a directory block over extents when free space is
+    // fragmented, and reads it back by logical offset.
+    let mut img = Img::new(dirblk8k());
+    split_first_dir_block(&mut img);
+    let mut fs = img.open().unwrap();
+    assert_eq!(dir_names(&mut fs, b"/d").unwrap(), expected_names());
+}
+
+#[test]
+fn directory_block_with_a_missing_half_is_refused() {
+    let mut img = Img::new(dirblk8k());
+    let ino = split_first_dir_block(&mut img);
+    let mut extents = extents_of(&img, ino);
+    extents.remove(1);
+    set_extents(&mut img, ino, &extents);
+    let mut fs = img.open().unwrap();
+    let err = dir_names(&mut fs, b"/d").unwrap_err();
+    assert_eq!(token(&err), "dir_block_partial", "{err:?}");
+}

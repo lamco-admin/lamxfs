@@ -30,6 +30,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   bytes, and a larger size is now refused as `symlink_too_long` rather than
   truncated, since a cut-off target names a different path. Affects every
   0.1.x release.
+- **A directory block split over several extents is read.** With directory
+  blocks larger than the file system block (`-n size=`, or 1 KiB blocks), Linux
+  puts one block in several extents when free space is fragmented. lamxfs read
+  a whole block from where one extent starts, so such a directory failed with
+  `dir_entry_oob` and no path through it resolved. Blocks are now assembled by
+  logical offset, and a block that is only partly mapped is refused as
+  `dir_block_partial`. A kernel-made image with 64 KiB directory blocks and
+  3,000 names in a fragmented directory failed in every 0.1.x release and now
+  lists every name.
 
 ## [0.1.3] - 2026-10-15
 

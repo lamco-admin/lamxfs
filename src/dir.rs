@@ -108,48 +108,90 @@ fn parse_shortform(sb: &Superblock, inode: &Dinode) -> Result<Vec<RawDirEntry>> 
 
 /// Block / leaf / node directories: parse the data blocks (below the leaf
 /// offset) reached through the inode's extents.
+///
+/// A directory block is `1 << dirblklog` fs-blocks at a logical offset that's a
+/// multiple of that. When free space is fragmented the file system can split
+/// one over several extents, so each block is assembled from the extents by
+/// logical offset instead of read from where one extent starts.
 fn parse_block_dirs<R: BlockRead>(
     reader: &mut R,
     sb: &Superblock,
     inode: &Dinode,
 ) -> Result<Vec<RawDirEntry>> {
-    let extents = crate::bmbt::read_extents(reader, sb, inode)?;
+    let where_ = Location::Dir {
+        ino: inode.ino,
+        block: 0,
+    };
+    let mut extents = crate::bmbt::read_extents(reader, sb, inode)?;
+    extents.sort_by_key(|e| e.startoff);
     let bs = u64::from(sb.blocksize);
-    let dir_block_bytes = (bs << sb.dirblklog) as usize;
+    let step = 1u64 << sb.dirblklog;
     let leaf_first_block = format::DIR2_LEAF_OFFSET / bs;
+    let max_fsblocks = (MAX_DIR_BLOCKS as u64) << sb.dirblklog;
 
     let mut out = Vec::new();
-    let mut blocks_read = 0usize;
-    let mut block = vec![0u8; dir_block_bytes];
+    let mut fsblocks_read = 0u64;
+    let mut block = vec![0u8; (bs << sb.dirblklog) as usize];
+    // The directory block being assembled and how many of its fs-blocks are in.
+    let mut current: Option<u64> = None;
+    let mut filled = 0u64;
+    let mut mapped_to = 0u64;
 
     for ext in &extents {
         if ext.startoff >= leaf_first_block {
-            continue; // leaf / free index — not data
+            break; // leaf / free index, not data
         }
-        // Walk this extent one directory block at a time.
-        let step_blocks = 1u64 << sb.dirblklog;
-        let mut b = 0u64;
-        while b < ext.blockcount {
-            if ext.startoff + b >= leaf_first_block {
-                break;
+        if ext.startoff < mapped_to {
+            return Err(Error::Inconsistent {
+                token: "dir_extents_overlap",
+                where_,
+            });
+        }
+        mapped_to = ext.startoff.saturating_add(ext.blockcount);
+        let end = mapped_to.min(leaf_first_block);
+        let mut at = ext.startoff;
+        while at < end {
+            let index = at >> sb.dirblklog;
+            let within = at & (step - 1);
+            let run = (end - at).min(step - within);
+            if current != Some(index) {
+                if current.is_some() {
+                    return Err(Error::Inconsistent {
+                        token: "dir_block_partial",
+                        where_,
+                    });
+                }
+                current = Some(index);
+                filled = 0;
             }
-            blocks_read += 1;
-            if blocks_read > MAX_DIR_BLOCKS || out.len() > MAX_DIR_ENTRIES {
+            fsblocks_read += run;
+            if fsblocks_read > max_fsblocks || out.len() > MAX_DIR_ENTRIES {
                 return Err(Error::Inconsistent {
                     token: "dir_too_large",
-                    where_: Location::Inode { ino: inode.ino },
+                    where_,
                 });
             }
             let phys = sb
                 .fsblock_byte_offset(ext.startblock)
-                .saturating_add(b * bs);
-            reader.read_at(phys, &mut block).map_err(|_| Error::Io {
+                .saturating_add((at - ext.startoff) * bs);
+            let to = (within * bs) as usize..((within + run) * bs) as usize;
+            reader.read_at(phys, &mut block[to]).map_err(|_| Error::Io {
                 token: "io_dir",
                 offset: phys,
             })?;
-            parse_data_block(&block, sb, inode.ino, &mut out)?;
-            b += step_blocks;
+            filled += run;
+            if filled == step {
+                parse_data_block(&block, sb, inode.ino, &mut out)?;
+                current = None;
+            }
+            at += run;
         }
+    }
+    if current.is_some() {
+        return Err(Error::Inconsistent {
+            token: "dir_block_partial",
+            where_,
+        });
     }
     Ok(out)
 }
