@@ -99,21 +99,30 @@ fn walk_btree<R: BlockRead>(
     let fork = inode.data_fork();
     // Short root header (xfs_bmdr_block): level(2), numrecs(2), then key/ptr
     // areas sized for the records that fit in the fork.
+    let root_level = be::u16_at(fork, 0).ok_or(inconsistent("bmbt_root_short"))?;
     let numrecs = be::u16_at(fork, 2).ok_or(inconsistent("bmbt_root_short"))? as usize;
     let maxrecs = fork.len().saturating_sub(4) / 16;
     let ptr_area = 4 + maxrecs * 8;
     let numrecs = numrecs.min(maxrecs);
-
-    let mut pending: Vec<u64> = Vec::with_capacity(numrecs);
-    for i in 0..numrecs {
-        pending.push(be::u64_at(fork, ptr_area + i * 8).ok_or(inconsistent("bmbt_root_ptr"))?);
+    // A root with no level below it would be an extent list, not a tree.
+    if root_level == 0 {
+        return Err(inconsistent("bmbt_root_level"));
     }
 
-    let mut out = Vec::new();
+    // Each entry carries the level its block must declare. A block's children
+    // sit exactly one level down, so a walk can't loop or revisit a node, and
+    // its depth is bounded by the root's level.
+    let mut pending: Vec<(u64, u16)> = Vec::with_capacity(numrecs);
+    for i in (0..numrecs).rev() {
+        let ptr = be::u64_at(fork, ptr_area + i * 8).ok_or(inconsistent("bmbt_root_ptr"))?;
+        pending.push((ptr, root_level - 1));
+    }
+
+    let mut out: Vec<Extent> = Vec::new();
     let mut nodes_visited = 0usize;
     let mut block = vec![0u8; sb.blocksize as usize];
 
-    while let Some(fsbno) = pending.pop() {
+    while let Some((fsbno, want_level)) = pending.pop() {
         nodes_visited += 1;
         if nodes_visited > MAX_BTREE_NODES || out.len() > MAX_EXTENTS {
             return Err(inconsistent("bmbt_too_large"));
@@ -127,6 +136,9 @@ fn walk_btree<R: BlockRead>(
         let level = be::u16_at(&block, 4).ok_or(inconsistent("bmbt_block_short"))?;
         let nrecs = be::u16_at(&block, 6).ok_or(inconsistent("bmbt_block_short"))? as usize;
         let hdr = btree_block_header_len(&block).ok_or(inconsistent("bmbt_bad_magic"))?;
+        if level != want_level {
+            return Err(inconsistent("bmbt_level"));
+        }
 
         if level == 0 {
             // Leaf: 16-byte records.
@@ -134,9 +146,15 @@ fn walk_btree<R: BlockRead>(
             let nrecs = nrecs.min(avail);
             for i in 0..nrecs {
                 let at = hdr + i * REC_LEN;
-                out.push(
-                    decode_rec(&block[at..at + REC_LEN]).ok_or(inconsistent("bmbt_rec_short"))?,
-                );
+                let rec =
+                    decode_rec(&block[at..at + REC_LEN]).ok_or(inconsistent("bmbt_rec_short"))?;
+                // Leaves are walked left to right, and a file's extents never
+                // overlap, so offsets only grow. A block reached twice would
+                // list its extents twice.
+                if out.last().is_some_and(|prev| rec.startoff <= prev.startoff) {
+                    return Err(inconsistent("bmbt_order"));
+                }
+                out.push(rec);
                 if out.len() > MAX_EXTENTS {
                     return Err(inconsistent("bmbt_too_large"));
                 }
@@ -146,10 +164,10 @@ fn walk_btree<R: BlockRead>(
             let block_maxrecs = (block.len().saturating_sub(hdr)) / 16;
             let nrecs = nrecs.min(block_maxrecs);
             let ptrs_at = hdr + block_maxrecs * 8;
-            for i in 0..nrecs {
-                pending.push(
-                    be::u64_at(&block, ptrs_at + i * 8).ok_or(inconsistent("bmbt_block_ptr"))?,
-                );
+            for i in (0..nrecs).rev() {
+                let ptr =
+                    be::u64_at(&block, ptrs_at + i * 8).ok_or(inconsistent("bmbt_block_ptr"))?;
+                pending.push((ptr, level - 1));
             }
         }
     }

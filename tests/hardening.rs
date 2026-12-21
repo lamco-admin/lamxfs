@@ -1,0 +1,220 @@
+//! Crafted-image tests: each starts from a real `mkfs.xfs` fixture and changes
+//! a few bytes, the way a hostile or damaged volume would differ from a good
+//! one. Changes are kept as patches over the shared decompressed fixture, so a
+//! test doesn't copy a 320 MiB image.
+
+use std::{io::Read, sync::OnceLock};
+
+use lamxfs::{BlockRead, Error, Path, Xfs};
+
+fn unpack(comp: &[u8]) -> Vec<u8> {
+    let mut dec = ruzstd::decoding::StreamingDecoder::new(comp).expect("zstd frame");
+    let mut out = Vec::new();
+    dec.read_to_end(&mut out).expect("decompress");
+    out
+}
+
+fn modern() -> &'static [u8] {
+    static IMG: OnceLock<Vec<u8>> = OnceLock::new();
+    IMG.get_or_init(|| unpack(include_bytes!("fixtures/v5_modern.img.zst")))
+}
+
+/// A fixture plus the bytes a test has changed.
+#[derive(Clone)]
+struct Img {
+    base: &'static [u8],
+    patches: Vec<(usize, Vec<u8>)>,
+    /// Reads served before the reader fails, so a runaway walk ends as an I/O
+    /// error instead of eating the machine.
+    budget: usize,
+}
+
+impl Img {
+    fn new(base: &'static [u8]) -> Self {
+        Img {
+            base,
+            patches: Vec::new(),
+            budget: usize::MAX,
+        }
+    }
+
+    fn with_budget(mut self, reads: usize) -> Self {
+        self.budget = reads;
+        self
+    }
+
+    fn get(&self, off: usize, len: usize) -> Vec<u8> {
+        let mut out = self.base[off..off + len].to_vec();
+        for (at, bytes) in &self.patches {
+            let (lo, hi) = ((*at).max(off), (*at + bytes.len()).min(off + len));
+            if lo < hi {
+                out[lo - off..hi - off].copy_from_slice(&bytes[lo - *at..hi - *at]);
+            }
+        }
+        out
+    }
+
+    fn set(&mut self, off: usize, bytes: &[u8]) {
+        self.patches.push((off, bytes.to_vec()));
+    }
+
+    fn be16(&self, off: usize) -> u16 {
+        u16::from_be_bytes(self.get(off, 2).try_into().unwrap())
+    }
+    fn be32(&self, off: usize) -> u32 {
+        u32::from_be_bytes(self.get(off, 4).try_into().unwrap())
+    }
+
+    fn block_size(&self) -> usize {
+        self.be32(4) as usize
+    }
+    fn ag_blocks(&self) -> u64 {
+        u64::from(self.be32(84))
+    }
+    fn ag_blk_log(&self) -> u32 {
+        u32::from(self.get(124, 1)[0])
+    }
+
+    /// Byte offset of an AG-encoded block number.
+    fn block_off(&self, fsbno: u64) -> usize {
+        let ag = fsbno >> self.ag_blk_log();
+        let agbno = fsbno & ((1 << self.ag_blk_log()) - 1);
+        ((ag * self.ag_blocks() + agbno) as usize) * self.block_size()
+    }
+
+    /// The AG-encoded block number of the block at byte offset `off`.
+    fn fsbno(&self, off: usize) -> u64 {
+        let blk = (off / self.block_size()) as u64;
+        ((blk / self.ag_blocks()) << self.ag_blk_log()) | (blk % self.ag_blocks())
+    }
+
+    fn inode_off(&self, ino: u64) -> usize {
+        let inopblog = u32::from(self.get(123, 1)[0]);
+        let isize = usize::from(self.be16(104));
+        let bits = self.ag_blk_log() + inopblog;
+        let agino = ino & ((1 << bits) - 1);
+        let blk = (ino >> bits) * self.ag_blocks() + (agino >> inopblog);
+        blk as usize * self.block_size() + (agino & ((1 << inopblog) - 1)) as usize * isize
+    }
+
+    /// Byte offsets of every block-aligned block that starts with `magic`.
+    fn blocks_with(&self, magic: &[u8; 4]) -> Vec<usize> {
+        let bs = self.block_size();
+        (0..self.base.len() / bs)
+            .map(|b| b * bs)
+            .filter(|&o| self.get(o, 4) == magic)
+            .collect()
+    }
+
+    /// Store the CRC32C of `len` bytes at `off` in the 4-byte field at `crc_at`.
+    fn seal(&mut self, off: usize, len: usize, crc_at: usize) {
+        let block = self.get(off, len);
+        let crc = crc::Crc::<u32>::new(&crc::CRC_32_ISCSI);
+        let mut digest = crc.digest();
+        digest.update(&block[..crc_at]);
+        digest.update(&[0u8; 4]);
+        digest.update(&block[crc_at + 4..]);
+        self.set(off + crc_at, &digest.finalize().to_le_bytes());
+    }
+
+    fn seal_inode(&mut self, ino: u64) {
+        let isize = usize::from(self.be16(104));
+        self.seal(self.inode_off(ino), isize, 100);
+    }
+
+    fn open(&self) -> Result<Xfs<Self>, Error> {
+        Xfs::open(self.clone(), self.base.len() as u64)
+    }
+}
+
+impl BlockRead for Img {
+    type Error = ();
+    fn read_at(&mut self, off: u64, buf: &mut [u8]) -> Result<(), ()> {
+        self.budget = self.budget.checked_sub(1).ok_or(())?;
+        let off = usize::try_from(off).map_err(|_| ())?;
+        let end = off.checked_add(buf.len()).ok_or(())?;
+        if end > self.base.len() {
+            return Err(());
+        }
+        buf.copy_from_slice(&self.get(off, buf.len()));
+        Ok(())
+    }
+}
+
+fn ino_of(img: &Img, path: &[u8]) -> u64 {
+    img.open().unwrap().resolve(Path::new(path)).unwrap().ino
+}
+
+fn token(e: &Error) -> &'static str {
+    match e {
+        Error::Inconsistent { token, .. } => token,
+        Error::BadCrc { what, .. } => what,
+        other => panic!("not an inconsistency: {other:?}"),
+    }
+}
+
+/// `/boot/fragmented` keeps its extents in a B+tree: the inode holds a level-1
+/// root over one leaf block.
+fn bmbt_fixture() -> (Img, u64, usize) {
+    let img = Img::new(modern());
+    let ino = ino_of(&img, b"/boot/fragmented");
+    let leaf = img.blocks_with(b"BMA3");
+    assert_eq!(leaf.len(), 1, "one bmap btree block in the fixture");
+    (img, ino, leaf[0])
+}
+
+#[test]
+fn bmap_btree_node_naming_itself_is_refused() {
+    let (mut img, _, leaf) = bmbt_fixture();
+    let bs = img.block_size();
+    let maxrecs = (bs - 72) / 16;
+    let me = img.fsbno(leaf);
+    let mut node = img.get(leaf, bs);
+    node[4..8].copy_from_slice(&[0, 1, (maxrecs >> 8) as u8, maxrecs as u8]);
+    for i in 0..maxrecs {
+        let at = 72 + maxrecs * 8 + i * 8;
+        node[at..at + 8].copy_from_slice(&me.to_be_bytes());
+    }
+    img.set(leaf, &node);
+    img.seal(leaf, bs, 64);
+
+    // A walk that follows the loop reads blocks until the budget runs out and
+    // reports an I/O error; a level check stops it at the first child.
+    let mut fs = img.with_budget(100).open().unwrap();
+    let err = fs
+        .read_file(Path::new(b"/boot/fragmented"))
+        .err()
+        .expect("refused");
+    assert_eq!(token(&err), "bmbt_level", "{err:?}");
+}
+
+#[test]
+fn bmap_btree_leaf_listed_twice_is_refused() {
+    let (mut img, ino, leaf) = bmbt_fixture();
+    let bs = img.block_size();
+    let copy = img.block_off(img.ag_blocks() - 4);
+    assert!(img.get(copy, bs).iter().all(|&b| b == 0), "spare block is free");
+    let original = img.get(leaf, bs);
+    img.set(copy, &original);
+
+    // The old leaf becomes a level-1 node naming the copy twice, under a root
+    // raised to level 2.
+    let maxrecs = (bs - 72) / 16;
+    let mut node = img.get(leaf, bs);
+    node[4..8].copy_from_slice(&[0, 1, 0, 2]);
+    let at = 72 + maxrecs * 8;
+    node[at..at + 8].copy_from_slice(&img.fsbno(copy).to_be_bytes());
+    node[at + 8..at + 16].copy_from_slice(&img.fsbno(copy).to_be_bytes());
+    img.set(leaf, &node);
+    img.seal(leaf, bs, 64);
+    let fork = img.inode_off(ino) + 176;
+    img.set(fork, &[0, 2]);
+    img.seal_inode(ino);
+
+    let mut fs = img.open().unwrap();
+    let err = fs
+        .read_file(Path::new(b"/boot/fragmented"))
+        .err()
+        .expect("refused");
+    assert_eq!(token(&err), "bmbt_order", "{err:?}");
+}

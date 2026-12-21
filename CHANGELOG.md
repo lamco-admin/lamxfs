@@ -17,6 +17,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   past where it starts, so the chain stops where it turns back and the
   records held stay inside the 128 MiB live-log bound. Affects 0.1.2 and
   0.1.3, the versions that read the log.
+- **A crafted bmap btree can no longer loop or exhaust memory.** The walk
+  never checked that a node's children sit one level below it, so a node
+  naming itself was followed until the node limit, which took about 196 MiB of heap and
+  256 MiB of reads with 4 KiB blocks and passed 1.5 GiB with 64 KiB blocks. Each
+  block must now declare the level its parent expects, the root must have a
+  level below it, and extents must come out in increasing offset order, which
+  also stops a leaf that two nodes both name. Affects every 0.1.x release.
 
 ## [0.1.3] - 2026-10-15
 
