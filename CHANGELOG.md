@@ -24,6 +24,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   block must now declare the level its parent expects, the root must have a
   level below it, and extents must come out in increasing offset order, which
   also stops a leaf that two nodes both name. Affects every 0.1.x release.
+- **`read_link` no longer sizes its buffer from the inode.** The target length
+  came straight from `di_size`, so a short remote symlink declaring 1 TiB
+  reserved 256 MiB before reading a block. A symlink target is at most 1,024
+  bytes, and a larger size is now refused as `symlink_too_long` rather than
+  truncated, since a cut-off target names a different path. Affects every
+  0.1.x release.
 
 ## [0.1.3] - 2026-10-15
 

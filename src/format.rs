@@ -110,3 +110,6 @@ pub(crate) const DIR2_DATA_FREE_TAG: u16 = 0xffff;
 /// v5 remote-symlink block header length (xfs_dsymlink_hdr): magic(4) + offset(4)
 /// + bytes(4) + crc(4) + uuid(16) + owner(8) + blkno(8) + lsn(8) = 56.
 pub(crate) const SYMLINK_HDR_LEN: usize = 56;
+
+/// Longest symlink target the format allows, in bytes.
+pub(crate) const SYMLINK_MAX_LEN: u64 = 1024;

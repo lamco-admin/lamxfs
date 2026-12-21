@@ -12,6 +12,7 @@ zstd-compressed `.img.zst` and decompressed in-memory by `tests/oracle.rs`.
 | `v5_metadir.img.zst` | `-m metadir=1`, populated by `-p` | metadata directory tree |
 | `v5_bs64k.img.zst` | `-b size=65536 -d agcount=2` | 64 KiB blocks, inopblog 7 |
 | `v5_sect8k.img.zst` | `-s size=8192 -b size=8192`, populated by `-p` | an 8 KiB superblock sector under the v5 CRC |
+| `v5_dirblk8k.img.zst` | `-n size=8192`, populated by `-p` | 8 KiB directory blocks (two fs-blocks each), a 400-name directory spanning several, a 582-byte remote symlink; the hardening tests patch it |
 | `v5_nrext64_upgraded.img.zst` | `-i nrext64=0`, then `xfs_repair -c nrext64=1`, then one more file | inodes with 32-bit and 64-bit extent counts on one filesystem |
 | `v5_wrapped_log.img.zst` | a 3075-block log, churned past its end | a clean log whose head sits mid-ring in cycle 2 |
 | `v5_dirty_log.img.zst` | defaults, synced, one more file, shut down without a log flush | replay brings the synced files back and loses the later file |

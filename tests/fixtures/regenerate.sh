@@ -18,7 +18,7 @@ FILES="boot/vmlinuz-6.1.0-test boot/os-release boot/loader/entries/rocky.conf bo
 ALL="v5_modern v5_nonrext64 v4_legacy v5_lts618 v5_metadir v5_bs64k v5_sect8k
      v5_nrext64_upgraded v5_wrapped_log v5_dirty_log v5_dirty_churn v5_dirty_idle
      v5_dirty_kernel_update v5_dirty_wrapped v5_dirty_torn v5_dirty_parent v4_dirty_log
-     v5_rtgroups_reject v5_zoned_reject v5_asciici_reject v4_asciici_reject"
+     v5_rtgroups_reject v5_zoned_reject v5_asciici_reject v4_asciici_reject v5_dirblk8k"
 
 WORK=$(mktemp -d "${TMPDIR:-/var/tmp}/lamxfs-fixtures.XXXXXX")
 M=""
@@ -471,6 +471,26 @@ build_v4_asciici_reject() {
   mkimg "$name" 320M mkfs.xfs -q -f -m crc=0 -n version=ci
   note "$name" "versionnum=0x$(od -An -tx1 -j100 -N2 "$name.img" | tr -d ' ') ascii-ci on v4; first 64 KiB only"
   head_only "$name"; finish "$name"
+}
+
+# 8 KiB directory blocks (-n size=8192, so two fs-blocks each), a directory
+# whose 400 names span several of them, and a symlink target too long for the
+# inode, so it lives in a remote block. Written through libxfs by mkfs -p, which
+# needs no mount. Hardening tests rebuild the extent list to split a directory
+# block across two extents.
+build_v5_dirblk8k() {
+  local name=v5_dirblk8k d="$WORK/dirblk8k" i
+  mkdir -p "$d/d" "$d/boot"
+  for i in $(seq 1 400); do
+    printf 'entry %d\n' "$i" > "$d/d/$(printf 'long-entry-name-padding-to-make-a-big-directory-%04d' "$i")"
+  done
+  ln -s "$(printf 'remote-symlink-target-%0560d' 7)" "$d/boot/remote.link"
+  ln -s short-target "$d/boot/short.link"
+  printf 'kernel-bytes\n' > "$d/boot/vmlinuz"
+  { echo /dev/null; echo 0 0; echo 'd--755 0 0'; proto_dir "$d"; echo '$'; } > "$WORK/proto"
+  mkimg "$name" 320M mkfs.xfs -q -f -n size=8192 -p "$WORK/proto"
+  note "$name" "features_incompat=$(incompat "$name") dirblklog=1, /d holds 400 names, /boot/remote.link is a 582-byte remote symlink; populated by mkfs -p"
+  finish "$name"
 }
 
 STAGE="$WORK/stage"

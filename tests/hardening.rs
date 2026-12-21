@@ -14,6 +14,11 @@ fn unpack(comp: &[u8]) -> Vec<u8> {
     out
 }
 
+fn dirblk8k() -> &'static [u8] {
+    static IMG: OnceLock<Vec<u8>> = OnceLock::new();
+    IMG.get_or_init(|| unpack(include_bytes!("fixtures/v5_dirblk8k.img.zst")))
+}
+
 fn modern() -> &'static [u8] {
     static IMG: OnceLock<Vec<u8>> = OnceLock::new();
     IMG.get_or_init(|| unpack(include_bytes!("fixtures/v5_modern.img.zst")))
@@ -217,4 +222,34 @@ fn bmap_btree_leaf_listed_twice_is_refused() {
         .err()
         .expect("refused");
     assert_eq!(token(&err), "bmbt_order", "{err:?}");
+}
+
+const REMOTE_TARGET_LEN: usize = 582;
+
+#[test]
+fn remote_symlink_reads_whole() {
+    let mut fs = Img::new(dirblk8k()).open().unwrap();
+    let target = fs.read_link(Path::new(b"/boot/remote.link")).unwrap();
+    assert_eq!(target.len(), REMOTE_TARGET_LEN);
+    assert!(target.starts_with(b"remote-symlink-target-"));
+    assert!(target.ends_with(b"0007"));
+}
+
+#[test]
+fn symlink_size_past_the_format_limit_is_refused() {
+    // A symlink target is at most 1,024 bytes. The size field of a 582-byte
+    // remote symlink is raised to 1 TiB and then to 1,025 bytes: both are
+    // refused before the target is read.
+    for size in [1u64 << 40, 1025] {
+        let mut img = Img::new(dirblk8k());
+        let ino = ino_of(&img, b"/boot/remote.link");
+        img.set(img.inode_off(ino) + 56, &size.to_be_bytes());
+        img.seal_inode(ino);
+        let mut fs = img.open().unwrap();
+        let err = fs
+            .read_link(Path::new(b"/boot/remote.link"))
+            .err()
+            .expect("refused");
+        assert_eq!(token(&err), "symlink_too_long", "size {size}: {err:?}");
+    }
 }

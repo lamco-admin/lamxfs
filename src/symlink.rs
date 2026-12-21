@@ -9,7 +9,7 @@ use alloc::{vec, vec::Vec};
 use crate::{
     be,
     block_read::BlockRead,
-    error::{Error, Result},
+    error::{Error, Location, Result},
     format,
     inode::Dinode,
     superblock::Superblock,
@@ -24,6 +24,14 @@ pub(crate) fn read_link<R: BlockRead>(
 ) -> Result<Vec<u8>> {
     if !inode.is_symlink() {
         return Err(Error::NotASymlink);
+    }
+    // A longer size can't come from a real symlink. Truncating it instead of
+    // refusing would hand back a target that is a different path.
+    if inode.size > format::SYMLINK_MAX_LEN {
+        return Err(Error::Inconsistent {
+            token: "symlink_too_long",
+            where_: Location::Symlink { ino: inode.ino },
+        });
     }
     let total = usize::try_from(inode.size.min(cap)).unwrap_or(usize::MAX);
 
