@@ -32,7 +32,7 @@ Supported on-disk layout (what stock `mkfs.xfs` produces, through xfsprogs 7.x):
 
 | Feature | Status |
 |---|---|
-| XFS v5 (CRC, self-describing metadata) | ✅ (CRC32C verified) |
+| XFS v5 (CRC, self-describing metadata) | ✅ (CRC32C verified on the superblock, inodes, log records, directory blocks, bmap btree blocks and remote symlink blocks; the allocation btrees and AG headers aren't read) |
 | XFS v4 (legacy, no CRC) | ✅ |
 | `NREXT64` (64-bit extent counts) | ✅ per inode, so a filesystem upgraded with `xfs_repair -c nrext64=1` reads correctly |
 | Parent pointers, exchange-range (`mkfs.xfs` defaults since xfsprogs 6.18) | ✅ |

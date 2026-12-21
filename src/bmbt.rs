@@ -139,6 +139,14 @@ fn walk_btree<R: BlockRead>(
         if level != want_level {
             return Err(inconsistent("bmbt_level"));
         }
+        if hdr == BMBT3_HDR_LEN && !crate::crc::matches(&block, format::BMBT3_CRC_OFF) {
+            let (ag, ag_block) = sb.ag_position(fsbno);
+            return Err(Error::BadCrc {
+                ag,
+                ag_block,
+                what: "crc_bmbt",
+            });
+        }
 
         if level == 0 {
             // Leaf: 16-byte records.
@@ -174,11 +182,13 @@ fn walk_btree<R: BlockRead>(
     Ok(out)
 }
 
+const BMBT3_HDR_LEN: usize = 72;
+
 /// Header length of an on-disk BMBT block from its magic: v5 (`BMA3`) long-form
 /// header is 72 bytes, v4 (`BMAP`) is 24.
 fn btree_block_header_len(block: &[u8]) -> Option<usize> {
     match be::u32_at(block, 0)? {
-        0x424d_4133 => Some(72), // "BMA3"
+        0x424d_4133 => Some(BMBT3_HDR_LEN), // "BMA3"
         0x424d_4150 => Some(24), // "BMAP"
         _ => None,
     }

@@ -294,6 +294,17 @@ impl Superblock {
         self.ag_block_byte_offset(agno, agbno)
     }
 
+    /// The AG and AG-relative block of an AG-encoded fs-block number, for
+    /// error reports.
+    pub(crate) fn ag_position(&self, fsbno: u64) -> (u32, u32) {
+        let agno = fsbno >> self.agblklog;
+        let agbno = fsbno & ((1u64 << self.agblklog) - 1);
+        (
+            u32::try_from(agno).unwrap_or(u32::MAX),
+            u32::try_from(agbno).unwrap_or(u32::MAX),
+        )
+    }
+
     /// A block outside the AGs can only come from a corrupt or hostile pointer.
     /// It maps to `u64::MAX`, which no read can satisfy, so the read fails
     /// instead of landing elsewhere on the device or overflowing the arithmetic.

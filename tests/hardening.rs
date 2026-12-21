@@ -367,3 +367,79 @@ fn directory_block_with_a_missing_half_is_refused() {
     let err = dir_names(&mut fs, b"/d").unwrap_err();
     assert_eq!(token(&err), "dir_block_partial", "{err:?}");
 }
+
+/// Change one byte that doesn't break the block's structure, and leave its
+/// CRC stale.
+fn flip(img: &mut Img, off: usize) {
+    let byte = img.get(off, 1)[0];
+    img.set(off, &[byte ^ 0x01]);
+}
+
+#[test]
+fn directory_block_with_a_stale_crc_is_refused() {
+    let mut img = Img::new(dirblk8k());
+    let needle = b"long-entry-name-padding-to-make-a-big-directory-0007";
+    let (block, at) = img
+        .blocks_with(b"XDD3")
+        .into_iter()
+        .find_map(|b| {
+            let bytes = img.get(b, 8192);
+            bytes
+                .windows(needle.len())
+                .position(|w| w == needle)
+                .map(|p| (b, p))
+        })
+        .expect("a directory block holds the name");
+    flip(&mut img, block + at + needle.len() - 1);
+    let mut fs = img.open().unwrap();
+    let err = dir_names(&mut fs, b"/d").unwrap_err();
+    assert!(matches!(err, Error::BadCrc { what: "crc_dir", .. }), "{err:?}");
+}
+
+#[test]
+fn bmap_btree_block_with_a_stale_crc_is_refused() {
+    let (mut img, _, leaf) = bmbt_fixture();
+    // The first record's unwritten flag: the file would read as zeros.
+    flip(&mut img, leaf + 72);
+    let mut fs = img.open().unwrap();
+    let err = fs
+        .read_file(Path::new(b"/boot/fragmented"))
+        .err()
+        .expect("refused");
+    assert!(matches!(err, Error::BadCrc { what: "crc_bmbt", .. }), "{err:?}");
+}
+
+fn symlink_block(img: &Img) -> usize {
+    let blocks = img.blocks_with(b"XSLM");
+    assert_eq!(blocks.len(), 1, "one remote symlink block in the fixture");
+    blocks[0]
+}
+
+#[test]
+fn remote_symlink_block_with_a_stale_crc_is_refused() {
+    let mut img = Img::new(dirblk8k());
+    let block = symlink_block(&img);
+    flip(&mut img, block + 56 + REMOTE_TARGET_LEN - 1);
+    let mut fs = img.open().unwrap();
+    let err = fs
+        .read_link(Path::new(b"/boot/remote.link"))
+        .err()
+        .expect("refused");
+    assert!(matches!(err, Error::BadCrc { what: "crc_symlink", .. }), "{err:?}");
+}
+
+#[test]
+fn remote_symlink_block_without_its_header_is_refused() {
+    // On a v5 file system every remote block carries the header, so a block
+    // without one is damage, not a v4-style raw target.
+    let mut img = Img::new(dirblk8k());
+    let block = symlink_block(&img);
+    img.set(block, &[0, 0, 0, 0]);
+    img.seal(block, img.block_size(), 12);
+    let mut fs = img.open().unwrap();
+    let err = fs
+        .read_link(Path::new(b"/boot/remote.link"))
+        .err()
+        .expect("refused");
+    assert_eq!(token(&err), "symlink_bad_magic", "{err:?}");
+}

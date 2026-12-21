@@ -113,3 +113,12 @@ pub(crate) const SYMLINK_HDR_LEN: usize = 56;
 
 /// Longest symlink target the format allows, in bytes.
 pub(crate) const SYMLINK_MAX_LEN: u64 = 1024;
+
+/// Offset of the CRC32C in a v5 directory block header (xfs_dir3_blk_hdr): after
+/// the 4-byte magic.
+pub(crate) const DIR3_CRC_OFF: usize = 4;
+/// Offset of the CRC32C in a v5 bmap btree block header (xfs_btree_lblock with
+/// the v5 fields): after the sibling pointers, block number, LSN, UUID and owner.
+pub(crate) const BMBT3_CRC_OFF: usize = 64;
+/// Offset of the CRC32C in a v5 remote symlink block header.
+pub(crate) const SYMLINK_CRC_OFF: usize = 12;

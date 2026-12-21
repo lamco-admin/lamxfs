@@ -135,6 +135,7 @@ fn parse_block_dirs<R: BlockRead>(
     // The directory block being assembled and how many of its fs-blocks are in.
     let mut current: Option<u64> = None;
     let mut filled = 0u64;
+    let mut first_fsbno = 0u64;
     let mut mapped_to = 0u64;
 
     for ext in &extents {
@@ -163,6 +164,7 @@ fn parse_block_dirs<R: BlockRead>(
                 }
                 current = Some(index);
                 filled = 0;
+                first_fsbno = ext.startblock.saturating_add(at - ext.startoff);
             }
             fsblocks_read += run;
             if fsblocks_read > max_fsblocks || out.len() > MAX_DIR_ENTRIES {
@@ -181,7 +183,7 @@ fn parse_block_dirs<R: BlockRead>(
             })?;
             filled += run;
             if filled == step {
-                parse_data_block(&block, sb, inode.ino, &mut out)?;
+                parse_data_block(&block, sb, inode.ino, first_fsbno, &mut out)?;
                 current = None;
             }
             at += run;
@@ -202,6 +204,7 @@ fn parse_data_block(
     block: &[u8],
     sb: &Superblock,
     ino: u64,
+    fsbno: u64,
     out: &mut Vec<RawDirEntry>,
 ) -> Result<()> {
     let where_ = Location::Dir { ino, block: 0 };
@@ -215,6 +218,18 @@ fn parse_data_block(
         m if m == format::DIR2_BLOCK_MAGIC => (format::DIR2_DATA_HDR_LEN, true),
         _ => return Err(bad("dir_bad_magic")),
     };
+
+    // The v5 CRC covers the whole directory block, which may span fs-blocks.
+    if matches!(magic, format::DIR3_DATA_MAGIC | format::DIR3_BLOCK_MAGIC)
+        && !crate::crc::matches(block, format::DIR3_CRC_OFF)
+    {
+        let (ag, ag_block) = sb.ag_position(fsbno);
+        return Err(Error::BadCrc {
+            ag,
+            ag_block,
+            what: "crc_dir",
+        });
+    }
 
     // Single-block dirs carry a trailing leaf index + tail; bound the data area
     // to exclude it. Multi-block data blocks are data+free to the end.

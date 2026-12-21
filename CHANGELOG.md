@@ -39,6 +39,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `dir_block_partial`. A kernel-made image with 64 KiB directory blocks and
   3,000 names in a fragmented directory failed in every 0.1.x release and now
   lists every name.
+- **Directory, bmap btree and remote symlink block CRCs are verified.** The
+  README said v5 CRCs were verified, but only the superblock, inodes and log
+  records were. One changed byte in a directory entry name, with the block's
+  CRC left stale, listed the entry under the new name, where Linux reports
+  that the structure needs cleaning. These blocks are now refused as
+  `BadCrc` with `crc_dir`, `crc_bmbt` or `crc_symlink`. A v5 remote symlink
+  block without its header is refused as `symlink_bad_magic` instead of read
+  as raw bytes. Owner, block number and UUID fields aren't compared. Affects
+  every 0.1.x release.
 
 ## [0.1.3] - 2026-10-15
 

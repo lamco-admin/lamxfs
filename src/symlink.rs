@@ -60,8 +60,24 @@ pub(crate) fn read_link<R: BlockRead>(
                 token: "io_symlink",
                 offset: phys,
             })?;
-            // v5 blocks carry the XSLM header; v4 blocks are raw bytes.
-            let body_off = if be::u32_at(&block, 0) == Some(format::SYMLINK_MAGIC) {
+            // A v5 block carries the XSLM header and a CRC; a v4 block is raw
+            // bytes.
+            let body_off = if sb.v5 {
+                if be::u32_at(&block, 0) != Some(format::SYMLINK_MAGIC) {
+                    return Err(Error::Inconsistent {
+                        token: "symlink_bad_magic",
+                        where_: Location::Symlink { ino: inode.ino },
+                    });
+                }
+                if !crate::crc::matches(&block, format::SYMLINK_CRC_OFF) {
+                    let fsbno = ext.startblock.saturating_add(b);
+                    let (ag, ag_block) = sb.ag_position(fsbno);
+                    return Err(Error::BadCrc {
+                        ag,
+                        ag_block,
+                        what: "crc_symlink",
+                    });
+                }
                 format::SYMLINK_HDR_LEN
             } else {
                 0

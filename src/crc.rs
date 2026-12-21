@@ -31,3 +31,18 @@ pub(crate) fn checksum(buf: &[u8], crc_off: usize) -> u32 {
     d.update(&buf[end..]);
     d.finalize()
 }
+
+/// Whether a v5 metadata block's stored CRC32C, a little-endian word at
+/// `crc_off`, matches its contents. Under `cargo fuzz` every block passes, as
+/// for the superblock and inode checks, so mutated images reach the parsers.
+pub(crate) fn matches(buf: &[u8], crc_off: usize) -> bool {
+    if cfg!(fuzzing) {
+        return true;
+    }
+    let stored = crc_off
+        .checked_add(4)
+        .and_then(|end| buf.get(crc_off..end))
+        .and_then(|b| <[u8; 4]>::try_from(b).ok())
+        .map(u32::from_le_bytes);
+    stored == Some(checksum(buf, crc_off))
+}
