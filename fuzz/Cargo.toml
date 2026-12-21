@@ -9,6 +9,8 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
+# Decompresses the committed fixtures for fuzz_fixture.
+ruzstd = "0.9.1"
 
 [dependencies.lamxfs]
 path = ".."
@@ -30,6 +32,13 @@ bench = false
 [[bin]]
 name = "fuzz_replay"
 path = "fuzz_targets/fuzz_replay.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "fuzz_fixture"
+path = "fuzz_targets/fuzz_fixture.rs"
 test = false
 doc = false
 bench = false
