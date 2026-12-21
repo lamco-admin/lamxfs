@@ -370,9 +370,14 @@ impl Log {
         let mut records: Vec<Record> = Vec::new();
         let mut blk = tail;
         while blk != head {
+            // Each record must end past where it starts, measured from the
+            // tail. A chain that wraps back over blocks it has read would
+            // otherwise keep every revisit in memory, since the span test
+            // alone passes for any end inside it.
+            let from = self.distance(tail, blk);
             let record = self.record(reader, blk, sb)?.filter(|r| {
                 let end = self.distance(tail, r.next);
-                end != 0 && end <= span
+                end > from && end <= span
             });
             let Some(record) = record else {
                 if self.distance(blk, head) <= TORN_WINDOW as u64 * MAX_RECORD_BBS {
@@ -652,6 +657,46 @@ mod tests {
         let mut vol = vec![0u8; LOG_BASE + BBSIZE];
         vol[LOG_BASE..LOG_BASE + 4].copy_from_slice(&1u32.to_be_bytes());
         assert!(is_clean(&mut Mem(vol), &sb()).is_err());
+    }
+
+    /// A reader that counts the basic blocks it serves.
+    struct Counting {
+        vol: Vec<u8>,
+        reads: usize,
+    }
+
+    impl BlockRead for Counting {
+        type Error = ();
+        fn read_at(&mut self, off: u64, buf: &mut [u8]) -> core::result::Result<(), ()> {
+            self.reads += 1;
+            let off = usize::try_from(off).map_err(|_| ())?;
+            let end = off.checked_add(buf.len()).ok_or(())?;
+            buf.copy_from_slice(self.vol.get(off..end).ok_or(())?);
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn record_chain_that_jumps_back_is_cut_where_it_jumps() {
+        // The record at 20 runs 59 blocks, so its end wraps past the tail and
+        // lands on the record at 16. Every end is inside the tail-to-head
+        // span, but the chain would revisit blocks it has read.
+        let mut vol = volume();
+        for blk in (0..=18).step_by(2) {
+            record_tail(&mut vol, blk, 1, 2, 0x01, 0);
+        }
+        record_tail(&mut vol, 20, 1, 2, 0x01, 0);
+        bb(&mut vol, 20)[rec::LEN..rec::LEN + 4].copy_from_slice(&(59 * BBSIZE as u32).to_be_bytes());
+
+        let mut reader = Counting { vol, reads: 0 };
+        let log = Log::new(&sb()).unwrap();
+        let found = log.read_range(&mut reader, &sb(), 0, 40).unwrap();
+        assert_eq!(found.err(), Some(20));
+        assert!(
+            reader.reads <= 2 * LOG_BBS as usize,
+            "read {} blocks of a {LOG_BBS}-block log",
+            reader.reads
+        );
     }
 
     #[test]

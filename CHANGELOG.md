@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- **A crafted log can no longer exhaust memory at open.** Each log record had
+  to end inside the tail-to-head span, which a record that runs past the end
+  of the ring and wraps back over earlier blocks satisfies, so a chain could
+  revisit itself and keep up to 256 KiB per visit until the record count
+  passed the ring size (tens of GiB on a default log). A record must now end
+  past where it starts, so the chain stops where it turns back and the
+  records held stay inside the 128 MiB live-log bound. Affects 0.1.2 and
+  0.1.3, the versions that read the log.
+
 ## [0.1.3] - 2026-10-15
 
 ### Fixed
