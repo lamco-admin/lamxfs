@@ -177,10 +177,12 @@ fn parse_block_dirs<R: BlockRead>(
                 .fsblock_byte_offset(ext.startblock)
                 .saturating_add((at - ext.startoff) * bs);
             let to = (within * bs) as usize..((within + run) * bs) as usize;
-            reader.read_at(phys, &mut block[to]).map_err(|_| Error::Io {
-                token: "io_dir",
-                offset: phys,
-            })?;
+            reader
+                .read_at(phys, &mut block[to])
+                .map_err(|_| Error::Io {
+                    token: "io_dir",
+                    offset: phys,
+                })?;
             filled += run;
             if filled == step {
                 parse_data_block(&block, sb, inode.ino, first_fsbno, &mut out)?;

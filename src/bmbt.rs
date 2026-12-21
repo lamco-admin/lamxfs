@@ -189,7 +189,7 @@ const BMBT3_HDR_LEN: usize = 72;
 fn btree_block_header_len(block: &[u8]) -> Option<usize> {
     match be::u32_at(block, 0)? {
         0x424d_4133 => Some(BMBT3_HDR_LEN), // "BMA3"
-        0x424d_4150 => Some(24), // "BMAP"
+        0x424d_4150 => Some(24),            // "BMAP"
         _ => None,
     }
 }

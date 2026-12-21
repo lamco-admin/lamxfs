@@ -103,7 +103,7 @@ impl Img {
     }
 
     /// Byte offsets of every block-aligned block that starts with `magic`.
-    fn blocks_with(&self, magic: &[u8; 4]) -> Vec<usize> {
+    fn blocks_with(&self, magic: [u8; 4]) -> Vec<usize> {
         let bs = self.block_size();
         (0..self.base.len() / bs)
             .map(|b| b * bs)
@@ -163,7 +163,7 @@ fn token(e: &Error) -> &'static str {
 fn bmbt_fixture() -> (Img, u64, usize) {
     let img = Img::new(modern());
     let ino = ino_of(&img, b"/boot/fragmented");
-    let leaf = img.blocks_with(b"BMA3");
+    let leaf = img.blocks_with(*b"BMA3");
     assert_eq!(leaf.len(), 1, "one bmap btree block in the fixture");
     (img, ino, leaf[0])
 }
@@ -188,8 +188,8 @@ fn bmap_btree_node_naming_itself_is_refused() {
     let mut fs = img.with_budget(100).open().unwrap();
     let err = fs
         .read_file(Path::new(b"/boot/fragmented"))
-        .err()
-        .expect("refused");
+        .map(|_| ())
+        .expect_err("refused");
     assert_eq!(token(&err), "bmbt_level", "{err:?}");
 }
 
@@ -198,7 +198,10 @@ fn bmap_btree_leaf_listed_twice_is_refused() {
     let (mut img, ino, leaf) = bmbt_fixture();
     let bs = img.block_size();
     let copy = img.block_off(img.ag_blocks() - 4);
-    assert!(img.get(copy, bs).iter().all(|&b| b == 0), "spare block is free");
+    assert!(
+        img.get(copy, bs).iter().all(|&b| b == 0),
+        "spare block is free"
+    );
     let original = img.get(leaf, bs);
     img.set(copy, &original);
 
@@ -219,8 +222,8 @@ fn bmap_btree_leaf_listed_twice_is_refused() {
     let mut fs = img.open().unwrap();
     let err = fs
         .read_file(Path::new(b"/boot/fragmented"))
-        .err()
-        .expect("refused");
+        .map(|_| ())
+        .expect_err("refused");
     assert_eq!(token(&err), "bmbt_order", "{err:?}");
 }
 
@@ -248,8 +251,8 @@ fn symlink_size_past_the_format_limit_is_refused() {
         let mut fs = img.open().unwrap();
         let err = fs
             .read_link(Path::new(b"/boot/remote.link"))
-            .err()
-            .expect("refused");
+            .map(|_| ())
+            .expect_err("refused");
         assert_eq!(token(&err), "symlink_too_long", "size {size}: {err:?}");
     }
 }
@@ -323,10 +326,17 @@ fn split_first_dir_block(img: &mut Img) -> u64 {
     let ino = ino_of(img, b"/d");
     let mut extents = extents_of(img, ino);
     let (off, block, count) = extents[0];
-    assert_eq!((off, count % 2), (0, 0), "first extent starts the directory");
+    assert_eq!(
+        (off, count % 2),
+        (0, 0),
+        "first extent starts the directory"
+    );
     let bs = img.block_size();
     let (moved_from, moved_to) = (img.block_off(block + 1), img.block_off(img.ag_blocks() - 4));
-    assert!(img.get(moved_to, bs).iter().all(|&b| b == 0), "spare block is free");
+    assert!(
+        img.get(moved_to, bs).iter().all(|&b| b == 0),
+        "spare block is free"
+    );
     let content = img.get(moved_from, bs);
     img.set(moved_to, &content);
     img.set(moved_from, &vec![0xAA; bs]);
@@ -380,7 +390,7 @@ fn directory_block_with_a_stale_crc_is_refused() {
     let mut img = Img::new(dirblk8k());
     let needle = b"long-entry-name-padding-to-make-a-big-directory-0007";
     let (block, at) = img
-        .blocks_with(b"XDD3")
+        .blocks_with(*b"XDD3")
         .into_iter()
         .find_map(|b| {
             let bytes = img.get(b, 8192);
@@ -393,7 +403,16 @@ fn directory_block_with_a_stale_crc_is_refused() {
     flip(&mut img, block + at + needle.len() - 1);
     let mut fs = img.open().unwrap();
     let err = dir_names(&mut fs, b"/d").unwrap_err();
-    assert!(matches!(err, Error::BadCrc { what: "crc_dir", .. }), "{err:?}");
+    assert!(
+        matches!(
+            err,
+            Error::BadCrc {
+                what: "crc_dir",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
 }
 
 #[test]
@@ -404,13 +423,22 @@ fn bmap_btree_block_with_a_stale_crc_is_refused() {
     let mut fs = img.open().unwrap();
     let err = fs
         .read_file(Path::new(b"/boot/fragmented"))
-        .err()
-        .expect("refused");
-    assert!(matches!(err, Error::BadCrc { what: "crc_bmbt", .. }), "{err:?}");
+        .map(|_| ())
+        .expect_err("refused");
+    assert!(
+        matches!(
+            err,
+            Error::BadCrc {
+                what: "crc_bmbt",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
 }
 
 fn symlink_block(img: &Img) -> usize {
-    let blocks = img.blocks_with(b"XSLM");
+    let blocks = img.blocks_with(*b"XSLM");
     assert_eq!(blocks.len(), 1, "one remote symlink block in the fixture");
     blocks[0]
 }
@@ -423,9 +451,18 @@ fn remote_symlink_block_with_a_stale_crc_is_refused() {
     let mut fs = img.open().unwrap();
     let err = fs
         .read_link(Path::new(b"/boot/remote.link"))
-        .err()
-        .expect("refused");
-    assert!(matches!(err, Error::BadCrc { what: "crc_symlink", .. }), "{err:?}");
+        .map(|_| ())
+        .expect_err("refused");
+    assert!(
+        matches!(
+            err,
+            Error::BadCrc {
+                what: "crc_symlink",
+                ..
+            }
+        ),
+        "{err:?}"
+    );
 }
 
 #[test]
@@ -439,7 +476,7 @@ fn remote_symlink_block_without_its_header_is_refused() {
     let mut fs = img.open().unwrap();
     let err = fs
         .read_link(Path::new(b"/boot/remote.link"))
-        .err()
-        .expect("refused");
+        .map(|_| ())
+        .expect_err("refused");
     assert_eq!(token(&err), "symlink_bad_magic", "{err:?}");
 }

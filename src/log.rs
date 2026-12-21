@@ -686,7 +686,8 @@ mod tests {
             record_tail(&mut vol, blk, 1, 2, 0x01, 0);
         }
         record_tail(&mut vol, 20, 1, 2, 0x01, 0);
-        bb(&mut vol, 20)[rec::LEN..rec::LEN + 4].copy_from_slice(&(59 * BBSIZE as u32).to_be_bytes());
+        bb(&mut vol, 20)[rec::LEN..rec::LEN + 4]
+            .copy_from_slice(&(59 * BBSIZE as u32).to_be_bytes());
 
         let mut reader = Counting { vol, reads: 0 };
         let log = Log::new(&sb()).unwrap();
