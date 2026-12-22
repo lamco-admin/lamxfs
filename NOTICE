@@ -15,12 +15,20 @@ is vendored, copied, or adapted. The on-disk format is a published interface;
 the code that reads it here is original.
 
 Third-party dependencies
-------------------------
-Runtime dependencies are permissively licensed and are not redistributed in
-source form by this crate:
+-----------------------
+The only runtime dependency is permissively licensed and is not redistributed
+in source form by this crate:
 
-  crc32c   (MIT OR Apache-2.0)  — CRC32C for v5 self-describing-metadata checks
-  log      (MIT OR Apache-2.0)  — optional diagnostics (off by default)
+  crc          (MIT OR Apache-2.0)  - CRC32C for v5 self-describing-metadata checks
+  crc-catalog  (MIT OR Apache-2.0)  - the CRC algorithm parameters, pulled in by crc
+
+Test-only dependencies, which aren't part of the published package:
+
+  ruzstd       (MIT)                - decompresses the committed test images
+  sha2         (MIT OR Apache-2.0)  - hashes file contents in the oracle tests
+
+The separate fuzz crate (fuzz/, not published) also uses libfuzzer-sys
+(MIT OR Apache-2.0, and NCSA for its bundled LLVM libFuzzer) and ruzstd.
 
 Their license terms are reproduced by the consuming binary's third-party-notice
 aggregation per the usual Rust/Cargo distribution model.
