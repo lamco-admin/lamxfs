@@ -83,6 +83,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   (0x3, 0xb, 0x2b, 0xeb and 0x1eb) that stock `mkfs.xfs` from xfsprogs 5.0 to
   7.3 produces, all of which read.
 
+### Testing
+
+- A weekly workflow builds a default filesystem with the newest `mkfs.xfs` of
+  Fedora, Arch, Tumbleweed, Debian, Ubuntu and Alpine, fills it, and fails if
+  lamxfs refuses or misreads it, so a changed mkfs default shows up before a
+  user's new install does. It doesn't cover an xfsprogs release no
+  distribution has packaged, anything a kernel writes, or options an installer
+  passes.
+- `tests/real_images.rs` compares lamxfs against Linux's view of large real
+  images when `LAMXFS_REAL_IMAGES` names them.
+
 ## [0.1.3] - 2026-10-15
 
 ### Fixed

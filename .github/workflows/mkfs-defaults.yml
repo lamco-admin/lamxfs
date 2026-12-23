@@ -1,0 +1,78 @@
+# Weekly check that lamxfs still reads what the newest mkfs.xfs makes.
+#
+# xfsprogs changed its defaults twice in eleven months (parent pointers and
+# exchange-range in 6.18, metadata directory trees in 7.3). A new default
+# incompat bit that lamxfs doesn't know refuses every new filesystem from that
+# release, so this builds one with no options on each distribution that ships
+# a recent xfsprogs, fills it with `mkfs.xfs -p`, and compares what lamxfs
+# reads with the tree that was put in.
+#
+# What it covers: the newest xfsprogs each of these distributions ships, with
+# that distribution's patches, writing through libxfs into a 1 GiB image.
+# What it doesn't: an xfsprogs release that no distribution has packaged yet,
+# anything a kernel writes (logs, crashes, fragmentation), mkfs options an
+# installer passes, and 4Kn or hardware RAID geometry. The fixtures in
+# tests/fixtures cover the kernel-written cases.
+
+name: mkfs defaults
+
+on:
+  schedule:
+    - cron: "41 6 * * 1"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - ".github/workflows/mkfs-defaults.yml"
+      - "tests/mkfs-defaults/**"
+      - "tests/real_images.rs"
+      - "src/**"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  newest-mkfs:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: fedora-rawhide, image: "registry.fedoraproject.org/fedora:rawhide", manager: dnf }
+          - { name: fedora-latest, image: "registry.fedoraproject.org/fedora:latest", manager: dnf }
+          - { name: arch, image: "docker.io/library/archlinux:latest", manager: pac }
+          - { name: tumbleweed, image: "registry.opensuse.org/opensuse/tumbleweed:latest", manager: zyp }
+          - { name: debian-unstable, image: "docker.io/library/debian:unstable", manager: apt }
+          - { name: ubuntu-devel, image: "docker.io/library/ubuntu:devel", manager: apt }
+          - { name: alpine-edge, image: "docker.io/library/alpine:edge", manager: apk }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: make a default image with this distribution's mkfs.xfs
+        run: |
+          mkdir -p images
+          tests/mkfs-defaults/make-default-image.sh "${{ matrix.image }}" "${{ matrix.manager }}" "${{ matrix.name }}" images
+          {
+            echo "### ${{ matrix.name }}"
+            echo '```'
+            cat "images/${{ matrix.name }}.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+      - name: read it with lamxfs
+        env:
+          LAMXFS_REAL_IMAGES: ${{ github.workspace }}/images
+        run: cargo test --release --test real_images -- --nocapture
+      - name: what to do
+        if: failure()
+        run: |
+          echo "::error title=lamxfs can't read ${{ matrix.name }}'s default mkfs.xfs::$(cat images/${{ matrix.name }}.txt | tr '\n' ' ')"
+          cat <<'MSG'
+          lamxfs refused or misread a filesystem that this distribution's mkfs.xfs
+          makes with no options. Compare the superblock masks above with the table in
+          README.md. If the test names feat_unknown_incompat, a new incompat bit
+          became a default: find what it adds to the on-disk format, add support
+          or a named refusal, and add a fixture. If the files differ, the test
+          prints the first line that does. If mkfs.xfs or the package install
+          failed instead, rerun the job, since the distribution's mirror may be
+          mid-update.
+          MSG

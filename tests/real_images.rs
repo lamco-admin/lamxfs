@@ -10,7 +10,7 @@
 //! something different). Both of the last two must be zero. Without the
 //! variable the test says it skipped.
 //!
-//! A reference line is `d PATH`, `f PATH SIZE SHA256`, `l PATH TARGET` or
+//! Lines of a reference that start with `#` are comments. A reference line is `d PATH`, `f PATH SIZE SHA256`, `l PATH TARGET` or
 //! `o PATH`, with `D PATH COUNT SHA256` for a directory over 2,500 entries, whose
 //! listing is compared by a digest of all names plus the first and last three
 //! entries read in full.
@@ -177,6 +177,7 @@ fn compare(image: &PathBuf, reference: &PathBuf) -> Outcome {
     let mut want: Vec<String> = std::fs::read_to_string(reference)
         .expect("read reference")
         .lines()
+        .filter(|l| !l.starts_with('#'))
         .map(str::to_owned)
         .collect();
     want.sort();
