@@ -19,6 +19,11 @@ fn dirblk8k() -> &'static [u8] {
     IMG.get_or_init(|| unpack(include_bytes!("fixtures/v5_dirblk8k.img.zst")))
 }
 
+fn bs1k_symlinks() -> &'static [u8] {
+    static IMG: OnceLock<Vec<u8>> = OnceLock::new();
+    IMG.get_or_init(|| unpack(include_bytes!("fixtures/v5_bs1k_symlinks.img.zst")))
+}
+
 fn modern() -> &'static [u8] {
     static IMG: OnceLock<Vec<u8>> = OnceLock::new();
     IMG.get_or_init(|| unpack(include_bytes!("fixtures/v5_modern.img.zst")))
@@ -479,4 +484,114 @@ fn remote_symlink_block_without_its_header_is_refused() {
         .map(|_| ())
         .expect_err("refused");
     assert_eq!(token(&err), "symlink_bad_magic", "{err:?}");
+}
+
+/// The targets `tests/fixtures/split_symlinks.py` makes: the tag repeated as
+/// "tag/tag/..." up to the length.
+fn made_target(tag: &str, len: usize) -> Vec<u8> {
+    format!("{tag}/").repeat(600).into_bytes()[..len].to_vec()
+}
+
+/// Every link in the 1 KiB-block fixture and the target the kernel stored.
+fn bs1k_links() -> Vec<(String, Vec<u8>)> {
+    let mut links: Vec<(String, Vec<u8>)> = [
+        ("a", 1003),
+        ("b", 1023),
+        ("c", 969),
+        ("d", 968),
+        ("e", 1020),
+    ]
+    .iter()
+    .map(|&(tag, len)| (format!("/boot/{tag}.link"), made_target(tag, len)))
+    .collect();
+    let mut fs = Img::new(bs1k_symlinks()).open().unwrap();
+    let groups = dir_names(&mut fs, b"/split").unwrap();
+    assert_ne!(groups.len(), 0);
+    for group in groups {
+        let dir = format!("/split/{group}");
+        for name in dir_names(&mut fs, dir.as_bytes()).unwrap() {
+            let i = group[1..].parse::<usize>().unwrap() * 20 + name[1..].parse::<usize>().unwrap();
+            links.push((format!("{dir}/{name}"), made_target("f", 1000 + i % 24)));
+        }
+    }
+    links
+}
+
+/// With 1 KiB blocks a target over 968 bytes takes two blocks, and the kernel
+/// puts one header and one checksum at the start of the extent, not of each
+/// block. When free space is fragmented it splits the target over two extents,
+/// each with its own header and checksum.
+#[test]
+fn long_symlinks_on_1k_blocks_read_whole() {
+    let img = Img::new(bs1k_symlinks());
+    assert_eq!(img.block_size(), 1024);
+    let mut fs = img.open().unwrap();
+    let (mut whole, mut split) = (0, 0);
+    for (path, want) in bs1k_links() {
+        assert_eq!(
+            fs.read_link(Path::new(path.as_bytes())).unwrap(),
+            want,
+            "{path}"
+        );
+        let ino = ino_of(&img, path.as_bytes());
+        match extents_of(&img, ino).len() {
+            1 => whole += 1,
+            2 => split += 1,
+            n => panic!("{path}: {n} extents"),
+        }
+    }
+    assert!(whole >= 5 && split >= 10, "{whole} whole, {split} split");
+}
+
+/// A changed byte anywhere in the extent, past the first block included, breaks
+/// the checksum that covers all of it.
+#[test]
+fn corrupt_byte_anywhere_in_a_symlink_extent_is_refused() {
+    let base = Img::new(bs1k_symlinks());
+    let mut checked = 0;
+    for (path, want) in bs1k_links() {
+        let ino = ino_of(&base, path.as_bytes());
+        for (_, block, count) in extents_of(&base, ino) {
+            let start = base.block_off(block);
+            let end = start + count as usize * 1024;
+            for at in [start + 56, start + 1023, end - 1] {
+                let mut img = base.clone();
+                flip(&mut img, at);
+                let mut fs = img.open().unwrap();
+                let err = fs
+                    .read_link(Path::new(path.as_bytes()))
+                    .map(|_| ())
+                    .expect_err("refused");
+                assert!(
+                    matches!(
+                        err,
+                        Error::BadCrc {
+                            what: "crc_symlink",
+                            ..
+                        }
+                    ),
+                    "{path} byte {at}: {err:?} (target {} bytes)",
+                    want.len()
+                );
+                checked += 1;
+            }
+        }
+    }
+    assert!(checked > 100, "{checked}");
+}
+
+/// No real target needs more than two blocks of 1 KiB, so an extent that the
+/// inode stretches past that isn't read.
+#[test]
+fn symlink_extent_longer_than_any_target_is_refused() {
+    let mut img = Img::new(bs1k_symlinks());
+    let ino = ino_of(&img, b"/boot/a.link");
+    let (off, block, _) = extents_of(&img, ino)[0];
+    set_extents(&mut img, ino, &[(off, block, 40)]);
+    let mut fs = img.open().unwrap();
+    let err = fs
+        .read_link(Path::new(b"/boot/a.link"))
+        .map(|_| ())
+        .expect_err("refused");
+    assert_eq!(token(&err), "symlink_bad_extent", "{err:?}");
 }

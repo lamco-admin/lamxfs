@@ -22,6 +22,7 @@ zstd-compressed `.img.zst` and decompressed in-memory by `tests/oracle.rs`.
 | `v5_dirty_wrapped.img.zst` | a 3075-block log churned until the live part crosses the ring's end | replay across the wrap |
 | `v5_dirty_torn.img.zst` | the churn workload, then one byte of the last record flipped | a torn last write: Linux drops that record and the commit in it |
 | `v5_dirty_parent.img.zst` | defaults (xfsprogs 7.1.1), the churn workload and an exchange-range | parent pointers and exchange-range in a dirty log |
+| `v5_bs1k_symlinks.img.zst` | `-b size=1024 -m finobt=0,reflink=0`, filled so every free block is a one-block hole, then symlinks of 968 to 1,023 bytes (`split_symlinks.py`) | a remote symlink's CRC covers its whole extent: five links made first, one extent each, and twenty made last, 19 of them split by Linux over two extents, read back as the kernel returns them |
 | `v4_dirty_log.img.zst` | `-m crc=0`, shut down after a log flush | must be refused with `sb_dirty_log` (v5 only replays) |
 | `v5_rtgroups_reject.img.zst` | `-m metadir=1 -r rtdev=...`, first 64 KiB | must be refused with `sb_realtime_device` |
 | `v5_zoned_reject.img.zst` | `-r zoned=1,rgcount=8` (xfsprogs 7.1.1), first 64 KiB | must be refused with `sb_realtime_device` |

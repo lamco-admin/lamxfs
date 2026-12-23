@@ -18,7 +18,8 @@ FILES="boot/vmlinuz-6.1.0-test boot/os-release boot/loader/entries/rocky.conf bo
 ALL="v5_modern v5_nonrext64 v4_legacy v5_lts618 v5_metadir v5_bs64k v5_sect8k
      v5_nrext64_upgraded v5_wrapped_log v5_dirty_log v5_dirty_churn v5_dirty_idle
      v5_dirty_kernel_update v5_dirty_wrapped v5_dirty_torn v5_dirty_parent v4_dirty_log
-     v5_rtgroups_reject v5_zoned_reject v5_asciici_reject v4_asciici_reject v5_dirblk8k"
+     v5_rtgroups_reject v5_zoned_reject v5_asciici_reject v4_asciici_reject v5_dirblk8k
+     v5_bs1k_symlinks"
 
 WORK=$(mktemp -d "${TMPDIR:-/var/tmp}/lamxfs-fixtures.XXXXXX")
 M=""
@@ -490,6 +491,37 @@ build_v5_dirblk8k() {
   { echo /dev/null; echo 0 0; echo 'd--755 0 0'; proto_dir "$d"; echo '$'; } > "$WORK/proto"
   mkimg "$name" 320M mkfs.xfs -q -f -n size=8192 -p "$WORK/proto"
   note "$name" "features_incompat=$(incompat "$name") dirblklog=1, /d holds 400 names, /boot/remote.link is a 582-byte remote symlink; populated by mkfs -p"
+  finish "$name"
+}
+
+# 1 KiB blocks, where a remote symlink over 968 bytes needs two blocks, one
+# header and one checksum for the whole extent. The kernel can't split a symlink
+# over two extents unless free space is all one-block holes, which
+# split_symlinks.py arranges (about a minute, mostly filling the volume).
+# finobt and reflink are off because their space reservations leave a
+# contiguous reserve that keeps the symlinks whole. xfs_repair -L then
+# reformats the 64 MiB log, which holds the fill's stale records, and the free
+# blocks are zeroed; no data or metadata changes, and the links are read back
+# once more afterwards.
+build_v5_bs1k_symlinks() {
+  local name=v5_bs1k_symlinks inos ino split=0 total=0
+  mkimg "$name" 320M mkfs.xfs -q -f -b size=1024 -d agcount=2 -m finobt=0,reflink=0
+  mount_img "$name.img"
+  sudo xfs_io -x -c "resblks 0" "$M" >/dev/null
+  sudo python3 -I "$FX/split_symlinks.py" "$M"
+  inos=$(sudo find "$M/boot" "$M/split" -type l -printf '%i\n')
+  unmount_img
+  xfs_repair -L "$name.img" >/dev/null 2>&1
+  python3 -I "$FX/split_symlinks.py" "$name.img" scrub
+  for ino in $inos; do
+    total=$((total + 1))
+    [ "$(xfs_db -r -c "inode $ino" -c "p core.nextents" "$name.img" | awk '{print $3}')" = 2 ] && split=$((split + 1))
+  done
+  [ "$split" -ge 10 ] || { echo "$name: only $split of $total symlinks span two extents" >&2; exit 1; }
+  mount_img "$name.img"
+  sudo python3 -I "$FX/split_symlinks.py" "$M" verify
+  unmount_img
+  note "$name" "features_incompat=$(incompat "$name") 1 KiB blocks, $split of $total remote symlinks span two extents, the rest one; targets are built by split_symlinks.py's rule"
   finish "$name"
 }
 

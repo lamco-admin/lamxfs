@@ -1,8 +1,9 @@
 //! Symlink target resolution.
 //!
 //! Short symlinks store the target inline in the data fork. Long ("remote")
-//! symlinks store it in data blocks; v5 prefixes each block with a 56-byte
-//! `xfs_dsymlink_hdr` (magic `XSLM`) which is stripped, v4 stores the raw bytes.
+//! symlinks store it in data blocks; v5 prefixes each extent with a 56-byte
+//! `xfs_dsymlink_hdr` (magic `XSLM`) which is stripped, and its CRC covers the
+//! whole extent. v4 stores the raw bytes.
 
 use alloc::{vec, vec::Vec};
 
@@ -41,51 +42,60 @@ pub(crate) fn read_link<R: BlockRead>(
         return Ok(fork[..n].to_vec());
     }
 
-    // Remote symlink: walk the data blocks in logical order.
+    // Remote symlink: walk the extents in logical order.
     let mut extents = crate::bmbt::read_extents(reader, sb, inode)?;
     extents.sort_by_key(|e| e.startoff);
-    let bs = sb.blocksize as usize;
+    let bs = u64::from(sb.blocksize);
+    // The longest target plus one header fits in this many blocks, and the
+    // writer never maps more than it needs. A larger extent can only be a
+    // crafted one, so it isn't read.
+    let max_blocks = (format::SYMLINK_MAX_LEN + format::SYMLINK_HDR_LEN as u64).div_ceil(bs);
     let mut out = Vec::with_capacity(total);
-    let mut block = vec![0u8; bs];
 
-    'collect: for ext in &extents {
-        for b in 0..ext.blockcount {
-            if out.len() >= total {
-                break 'collect;
-            }
-            let phys = sb
-                .fsblock_byte_offset(ext.startblock)
-                .saturating_add(b * u64::from(sb.blocksize));
-            reader.read_at(phys, &mut block).map_err(|_| Error::Io {
-                token: "io_symlink",
-                offset: phys,
-            })?;
-            // A v5 block carries the XSLM header and a CRC; a v4 block is raw
-            // bytes.
-            let body_off = if sb.v5 {
-                if be::u32_at(&block, 0) != Some(format::SYMLINK_MAGIC) {
-                    return Err(Error::Inconsistent {
-                        token: "symlink_bad_magic",
-                        where_: Location::Symlink { ino: inode.ino },
-                    });
-                }
-                if !crate::crc::matches(&block, format::SYMLINK_CRC_OFF) {
-                    let fsbno = ext.startblock.saturating_add(b);
-                    let (ag, ag_block) = sb.ag_position(fsbno);
-                    return Err(Error::BadCrc {
-                        ag,
-                        ag_block,
-                        what: "crc_symlink",
-                    });
-                }
-                format::SYMLINK_HDR_LEN
-            } else {
-                0
-            };
-            let body = block.get(body_off..).unwrap_or(&[]);
-            let take = body.len().min(total - out.len());
-            out.extend_from_slice(&body[..take]);
+    for ext in &extents {
+        if out.len() >= total {
+            break;
         }
+        let bad_extent = || Error::Inconsistent {
+            token: "symlink_bad_extent",
+            where_: Location::Symlink { ino: inode.ino },
+        };
+        if ext.blockcount == 0 || ext.blockcount > max_blocks {
+            return Err(bad_extent());
+        }
+        let len = usize::try_from(ext.blockcount * bs).map_err(|_| bad_extent())?;
+        let phys = sb.fsblock_byte_offset(ext.startblock);
+        let mut buf = vec![0u8; len];
+        reader.read_at(phys, &mut buf).map_err(|_| Error::Io {
+            token: "io_symlink",
+            offset: phys,
+        })?;
+        // A v5 extent starts with one XSLM header, and its CRC covers the whole
+        // extent, not each block: with blocks smaller than the target the
+        // second block holds target bytes and no header. A v4 extent is raw
+        // bytes.
+        let body_off = if sb.v5 {
+            if be::u32_at(&buf, 0) != Some(format::SYMLINK_MAGIC) {
+                return Err(Error::Inconsistent {
+                    token: "symlink_bad_magic",
+                    where_: Location::Symlink { ino: inode.ino },
+                });
+            }
+            if !crate::crc::matches(&buf, format::SYMLINK_CRC_OFF) {
+                let (ag, ag_block) = sb.ag_position(ext.startblock);
+                return Err(Error::BadCrc {
+                    ag,
+                    ag_block,
+                    what: "crc_symlink",
+                });
+            }
+            format::SYMLINK_HDR_LEN
+        } else {
+            0
+        };
+        let body = buf.get(body_off..).unwrap_or(&[]);
+        let take = body.len().min(total - out.len());
+        out.extend_from_slice(&body[..take]);
     }
     out.truncate(total);
     Ok(out)
