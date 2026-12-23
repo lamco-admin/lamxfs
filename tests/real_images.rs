@@ -10,6 +10,7 @@
 //! something different). Both of the last two must be zero. Without the
 //! variable the test says it skipped.
 //!
+//! A file over the whole-file read cap is compared by its windowed read alone.
 //! Lines of a reference that start with `#` are comments. A reference line is `d PATH`, `f PATH SIZE SHA256`, `l PATH TARGET` or
 //! `o PATH`, with `D PATH COUNT SHA256` for a directory over 2,500 entries, whose
 //! listing is compared by a digest of all names plus the first and last three
@@ -135,10 +136,6 @@ fn hex_of(digest: Sha256) -> String {
 /// A file is read whole and again in 1 MiB windows, and the two must agree.
 fn regular_line(fs: &mut Xfs<FileReader>, p: Path<'_>, ino: lamxfs::Inode, shown: &str) -> String {
     let size = fs.metadata(&ino).map_or(u64::MAX, |m| m.size());
-    let data = match fs.read_file(p) {
-        Ok(d) => d,
-        Err(e) => return format!("f {shown} {size} ERR {}", e.token()),
-    };
     let mut windows = Sha256::new();
     let mut off = 0u64;
     let mut buf = vec![0u8; 1 << 20];
@@ -149,8 +146,18 @@ fn regular_line(fs: &mut Xfs<FileReader>, p: Path<'_>, ino: lamxfs::Inode, shown
         windows.update(&buf[..n]);
         off += n as u64;
     }
+    let windowed = hex_of(windows);
+    // A file past the whole-file cap is read only in windows, the way a
+    // bootloader streams a kernel, so the windows are all there is to compare.
+    let data = match fs.read_file(p) {
+        Ok(d) => d,
+        Err(lamxfs::Error::FileTooLarge { .. }) if off == size => {
+            return format!("f {shown} {size} {windowed}");
+        }
+        Err(e) => return format!("f {shown} {size} ERR {}", e.token()),
+    };
     let whole = hex(&data);
-    let flag = if hex_of(windows) == whole && off == data.len() as u64 {
+    let flag = if windowed == whole && off == data.len() as u64 {
         ""
     } else {
         " MISMATCH"

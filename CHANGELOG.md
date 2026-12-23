@@ -93,8 +93,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   passes.
 - `tests/real_images.rs` compares lamxfs against Linux's view of large real
   images when `LAMXFS_REAL_IMAGES` names them. A Rocky Linux 9.9 installation's
-  `/boot` and root filesystems, and a Rocky Linux 10.3 installation's, made by
-  the installer's plain `mkfs.xfs`, read identically.
+  `/boot` and root filesystems, a Rocky Linux 10.3 installation's, and an Ubuntu 26.04.1
+  installation's, made by the installers' own `mkfs.xfs` calls, read
+  identically.
 
 ## [0.1.3] - 2026-10-15
 

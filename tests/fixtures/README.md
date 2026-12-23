@@ -88,7 +88,14 @@ exchange-range or metadir), also captured clean. Both read exactly: `/boot`
 has 15 files and 5 directories (the largest file 70 MB), and the root has
 26,918 files, 5,258 directories and 6,396 symlinks, the largest directory
 again 2,215 entries. Nothing in either image falls outside the feature masks
-listed in the README. The images aren't committed.
+listed in the README. An Ubuntu 26.04.1 install (curtin ran `mkfs.xfs -f -m
+uuid=...`, xfsprogs 6.18.0) gave a 1 GiB `/boot` and a 19.3 GB root with the same
+0x2b and 0xf masks; the preset UUID is an ordinary superblock UUID, with
+`meta_uuid` unset. Both read exactly: `/boot` has 317 files, 5 directories
+and 4 symlinks, and the root has 100,260 files, 17,210 directories, 10,057
+symlinks and 10 device nodes, the largest directory `/usr/share/man/man3` with
+2,056 entries. The root's 3.8 GB `/swap.img` is past the whole-file read cap, so
+the test compares it by its 1 MiB windows. The images aren't committed.
 
 ## Regenerating
 
