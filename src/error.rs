@@ -11,7 +11,10 @@ pub enum Error {
     Io { token: &'static str, offset: u64 },
     /// Superblock missing, malformed, or an unsupported magic/version/geometry.
     BadSuperblock(SuperblockReason),
-    /// An incompat feature flag this reader does not implement.
+    /// A filesystem feature this reader refuses, named by its token:
+    /// `feat_unknown_incompat` (an incompat bit it doesn't know),
+    /// `feat_ascii_ci`, `feat_rtgroups`, `feat_zoned`, or `feat_needsrepair`
+    /// (an interrupted `xfs_repair`, which Linux refuses to mount too).
     UnsupportedFeature(&'static str),
     /// A v5 self-describing-metadata CRC32C mismatch.
     BadCrc {

@@ -54,6 +54,26 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   and an extent longer than any target needs as `symlink_bad_extent`. Owner,
   block number and UUID fields aren't compared. Affects every 0.1.x release.
 
+### Added
+
+- **Refusals name the layout.** A filesystem lamxfs can't read now says why in
+  its `UnsupportedFeature` token: `feat_rtgroups` (a realtime section divided
+  into groups), `feat_zoned` (a zoned layout) and `feat_needsrepair` (an
+  `xfs_repair` that didn't finish, which Linux refuses to mount too). The error
+  type is unchanged, and the tokens are strings like `feat_ascii_ci`.
+
+### Changed
+
+- **Three refusals report a different token.** A filesystem with realtime
+  groups was `sb_realtime_device` and is now `feat_rtgroups`. A zoned one was
+  `sb_realtime_device` (or `feat_unknown_incompat` when only the zoned
+  incompat bit was set) and is now `feat_zoned`. A filesystem with
+  `NEEDSREPAIR` set was `BadSuperblock` with `sb_dirty_log` and is now
+  `UnsupportedFeature("feat_needsrepair")`, since an unfinished repair isn't a
+  log to replay. A caller that matched those tokens needs the new ones. A
+  realtime volume on a filesystem without a metadata directory tree is still
+  `sb_realtime_device`.
+
 ## [0.1.3] - 2026-10-15
 
 ### Fixed

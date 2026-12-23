@@ -39,9 +39,9 @@ const REFUSED: &[(&str, &str)] = &[
     ("d_v4_busy", "sb_dirty_log"),
     ("d_v4_idle", "sb_dirty_log"),
     ("d_v4_idle256", "sb_dirty_log"),
-    ("x_rtext", "sb_realtime_device"),
+    ("x_rtext", "feat_rtgroups"),
     ("x_rtv5", "sb_realtime_device"),
-    ("x_zoned", "sb_realtime_device"),
+    ("x_zoned", "feat_zoned"),
     ("x_extlog", "sb_external_log"),
 ];
 

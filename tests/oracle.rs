@@ -367,6 +367,6 @@ fn ascii_ci_is_refused() {
 
 #[test]
 fn realtime_layouts_are_refused() {
-    assert_eq!(open_err("v5_rtgroups_reject"), "sb_realtime_device");
-    assert_eq!(open_err("v5_zoned_reject"), "sb_realtime_device");
+    assert_eq!(open_err("v5_rtgroups_reject"), "feat_rtgroups");
+    assert_eq!(open_err("v5_zoned_reject"), "feat_zoned");
 }

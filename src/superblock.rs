@@ -165,7 +165,7 @@ impl Superblock {
             return Err(bad(SuperblockReason::BadGeometry));
         }
 
-        let (logstart, logblocks) = log_geometry(sector)?;
+        let (logstart, logblocks) = log_geometry(sector, v5)?;
         let (ftype, nrext64) = detect_features(sector, v5, usize::from(sectsize))?;
         let (incompat, log_incompat) = if v5 {
             let word = |at| be::u32_at(sector, at).unwrap_or(0);
@@ -321,10 +321,10 @@ impl Superblock {
 /// reject a needs-repair or unknown-incompat feature set.
 /// Refuse layouts the read path cannot honor, and return where the internal
 /// log is: its first fs-block and its length.
-fn log_geometry(sector: &[u8]) -> Result<(u64, u32)> {
+fn log_geometry(sector: &[u8], v5: bool) -> Result<(u64, u32)> {
     let bad = Error::BadSuperblock;
     if be::u64_at(sector, off::RBLOCKS).ok_or(bad(SuperblockReason::BadGeometry))? != 0 {
-        return Err(bad(SuperblockReason::RealtimeDevice));
+        return Err(realtime_refusal(sector, v5));
     }
     let logstart = be::u64_at(sector, off::LOGSTART).ok_or(bad(SuperblockReason::BadGeometry))?;
     if logstart == 0 {
@@ -341,6 +341,25 @@ fn log_geometry(sector: &[u8]) -> Result<(u64, u32)> {
     Ok((logstart, logblocks))
 }
 
+/// Name the realtime layout that is being refused. A metadata directory tree
+/// divides a realtime section into groups, so the two features go together,
+/// and the zoned bit says the groups are zones. Anything else is the older
+/// single realtime volume.
+fn realtime_refusal(sector: &[u8], v5: bool) -> Error {
+    let incompat = if v5 {
+        be::u32_at(sector, off::FEATURES_INCOMPAT).unwrap_or(0)
+    } else {
+        0
+    };
+    if incompat & format::INCOMPAT_ZONED != 0 {
+        Error::UnsupportedFeature("feat_zoned")
+    } else if incompat & format::INCOMPAT_METADIR != 0 {
+        Error::UnsupportedFeature("feat_rtgroups")
+    } else {
+        Error::BadSuperblock(SuperblockReason::RealtimeDevice)
+    }
+}
+
 fn detect_features(sector: &[u8], v5: bool, sectsize: usize) -> Result<(bool, bool)> {
     let bad = Error::BadSuperblock;
     if !v5 {
@@ -352,7 +371,10 @@ fn detect_features(sector: &[u8], v5: bool, sectsize: usize) -> Result<(bool, bo
     let incompat =
         be::u32_at(sector, off::FEATURES_INCOMPAT).ok_or(bad(SuperblockReason::BadGeometry))?;
     if incompat & format::INCOMPAT_NEEDSREPAIR != 0 {
-        return Err(bad(SuperblockReason::DirtyLog));
+        return Err(Error::UnsupportedFeature("feat_needsrepair"));
+    }
+    if incompat & format::INCOMPAT_ZONED != 0 {
+        return Err(Error::UnsupportedFeature("feat_zoned"));
     }
     if incompat & !format::INCOMPAT_SUPPORTED != 0 {
         return Err(Error::UnsupportedFeature("feat_unknown_incompat"));
@@ -399,21 +421,89 @@ mod tests {
         assert_eq!(sb.inode_byte_offset(128), 16 * 4096);
     }
 
-    /// ZONED and ZONE_GAPS are outside the supported incompat set, so either
-    /// bit alone is refused, before the CRC is checked. Real zoned filesystems
-    /// are also refused for their realtime section (`v5_zoned_reject`).
+    fn sector_with_incompat(incompat: u32) -> alloc::vec::Vec<u8> {
+        let mut sector = alloc::vec![0u8; 512];
+        sector[off::FEATURES_INCOMPAT..off::FEATURES_INCOMPAT + 4]
+            .copy_from_slice(&incompat.to_be_bytes());
+        sector
+    }
+
+    /// ZONED has its own token. ZONE_GAPS is outside the supported incompat
+    /// set, so it alone is an unknown feature. Both are refused before the CRC
+    /// is checked. Real zoned filesystems are also refused for their realtime
+    /// section (`v5_zoned_reject`).
     #[test]
     fn zoned_and_zone_gaps_bits_are_refused() {
-        for bit in [1u32 << 9, 1 << 10] {
-            let mut sector = alloc::vec![0u8; 512];
-            sector[off::FEATURES_INCOMPAT..off::FEATURES_INCOMPAT + 4]
-                .copy_from_slice(&(format::INCOMPAT_FTYPE | bit).to_be_bytes());
+        for (bit, token) in [
+            (1u32 << 9, "feat_zoned"),
+            (1 << 10, "feat_unknown_incompat"),
+        ] {
+            let sector = sector_with_incompat(format::INCOMPAT_FTYPE | bit);
             assert_eq!(
                 detect_features(&sector, true, 512),
-                Err(Error::UnsupportedFeature("feat_unknown_incompat")),
+                Err(Error::UnsupportedFeature(token)),
                 "{bit:#x}"
             );
         }
+    }
+
+    /// An interrupted `xfs_repair` leaves the bit set, and Linux won't mount
+    /// the filesystem until it's repaired, so the reader refuses it by name.
+    #[test]
+    fn needsrepair_bit_is_refused_by_name() {
+        let sector = sector_with_incompat(format::INCOMPAT_FTYPE | format::INCOMPAT_NEEDSREPAIR);
+        assert_eq!(
+            detect_features(&sector, true, 512),
+            Err(Error::UnsupportedFeature("feat_needsrepair"))
+        );
+    }
+
+    /// A reader that never writes may ignore any read-only-compatible feature:
+    /// the format defines those bits as ones a read-only mount can skip, and
+    /// the compatible and log-incompatible words don't move data either. None
+    /// of them is consulted, so setting every bit changes nothing.
+    #[test]
+    fn read_only_compatible_bits_are_not_a_reason_to_refuse() {
+        let mut sector = sector_with_incompat(format::INCOMPAT_FTYPE);
+        // sb_features_compat and sb_features_ro_compat, ahead of the incompat word.
+        for word in [
+            off::FEATURES_INCOMPAT - 8,
+            off::FEATURES_INCOMPAT - 4,
+            off::FEATURES_LOG_INCOMPAT,
+        ] {
+            sector[word..word + 4].copy_from_slice(&u32::MAX.to_be_bytes());
+        }
+        let sector = {
+            let mut s = sector;
+            let crc = crate::crc::checksum(&s, SB_CRC_OFF);
+            s[SB_CRC_OFF..SB_CRC_OFF + 4].copy_from_slice(&crc.to_le_bytes());
+            s
+        };
+        assert_eq!(detect_features(&sector, true, 512), Ok((true, false)));
+    }
+
+    #[test]
+    fn realtime_layouts_are_named() {
+        let mut sector = sector_with_incompat(0);
+        for (incompat, want) in [
+            (0, Error::BadSuperblock(SuperblockReason::RealtimeDevice)),
+            (
+                format::INCOMPAT_METADIR,
+                Error::UnsupportedFeature("feat_rtgroups"),
+            ),
+            (
+                format::INCOMPAT_METADIR | format::INCOMPAT_ZONED,
+                Error::UnsupportedFeature("feat_zoned"),
+            ),
+        ] {
+            sector[off::FEATURES_INCOMPAT..off::FEATURES_INCOMPAT + 4]
+                .copy_from_slice(&incompat.to_be_bytes());
+            assert_eq!(realtime_refusal(&sector, true), want, "{incompat:#x}");
+        }
+        assert_eq!(
+            realtime_refusal(&sector, false),
+            Error::BadSuperblock(SuperblockReason::RealtimeDevice)
+        );
     }
 
     #[test]

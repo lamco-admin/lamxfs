@@ -595,3 +595,16 @@ fn symlink_extent_longer_than_any_target_is_refused() {
         .expect_err("refused");
     assert_eq!(token(&err), "symlink_bad_extent", "{err:?}");
 }
+
+/// `xfs_db` can't set the bit on a v5 filesystem, so a real filesystem's
+/// superblock is patched, and its CRC redone to show the bit alone is the
+/// reason.
+#[test]
+fn needsrepair_filesystem_is_refused_by_name() {
+    let mut img = Img::new(modern());
+    let incompat = img.be32(216);
+    img.set(216, &(incompat | 0x10).to_be_bytes());
+    img.seal(0, usize::from(img.be16(102)), 224);
+    let err = img.open().map(|_| ()).expect_err("refused");
+    assert_eq!(err, Error::UnsupportedFeature("feat_needsrepair"));
+}

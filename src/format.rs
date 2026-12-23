@@ -39,6 +39,9 @@ pub(crate) const INCOMPAT_PARENT: u32 = 1 << 7;
 /// under `sb_metadirino`; the namespace is still rooted at `sb_rootino`, and the
 /// realtime groups it brings are refused with the realtime device.
 pub(crate) const INCOMPAT_METADIR: u32 = 1 << 8;
+/// Zoned storage: a realtime section of zones, for devices that must be
+/// written in order. It has no place on a boot volume and is refused.
+pub(crate) const INCOMPAT_ZONED: u32 = 1 << 9;
 /// Incompat bits this reader understands. Any bit outside this set means the
 /// on-disk layout may differ in a way we cannot safely read → reject.
 /// `NEEDSREPAIR` is deliberately excluded: it marks a filesystem that must be
