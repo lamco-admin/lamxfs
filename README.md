@@ -51,7 +51,7 @@ Checked against what each distribution's own `mkfs.xfs` makes with no options:
 |---|---|---|
 | 0x3 | 0x5 | 5.0 (RHEL 8 and rebuilds) |
 | 0xb | 0x7 | 6.7 (SLES 15 SP7, Leap 15.6) |
-| 0xb | 0xd | 6.1 (Debian 12), 6.4 (RHEL 9 and rebuilds), 6.12 as built for Amazon Linux 2023 |
+| 0xb | 0xd | 6.1 (Debian 12), 6.4 (RHEL 9 family default, installer-made), 6.12 as built for Amazon Linux 2023 |
 | 0xb | 0xf | 6.6 (Ubuntu 24.04) |
 | 0x2b | 0xf | 6.12 to 6.19 (RHEL 10 and rebuilds, Fedora 42 and 43, Debian 13, Ubuntu 26.04, SLES 16 and Leap 16) |
 | 0xeb | 0xf | 7.1 and 7.2 (Fedora 44 and 45, Debian testing) |

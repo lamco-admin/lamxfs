@@ -70,6 +70,19 @@ says it skipped.
 LAMXFS_REAL_IMAGES=/path/to/images cargo test --release --test real_images -- --nocapture
 ```
 
+### Installer-made images
+
+A Rocky Linux 9.9 install (Anaconda ran `mkfs.xfs -f` with no options, xfsprogs
+6.4.0) gave a 1 GiB `/boot` and a 17.6 GB root, both v5 with
+`features_incompat` 0xb and `features_ro_compat` 0xd, 4 KiB blocks, 512-byte
+inodes and four AGs, captured after `fsfreeze` so their logs are clean. Read
+through `tests/real_images.rs` against what Linux 6.12 shows for a read-only
+loop mount, both match exactly: `/boot` has 14 files, 5 directories and 1
+symlink, and the root has 26,886 files (the largest 51 MB), 5,285 directories
+and 6,191 symlinks, the largest directory 2,215 entries and names that include
+backslashes. Every file is compared by size and SHA-256, whole and in 1 MiB
+windows. The images aren't committed.
+
 ## Regenerating
 
 ```sh
