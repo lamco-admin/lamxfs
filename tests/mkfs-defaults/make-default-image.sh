@@ -24,7 +24,7 @@ case $manager in
   dnf) dnf -y -q install xfsprogs >/dev/null ;;
   apt) export DEBIAN_FRONTEND=noninteractive
        apt-get update -qq >/dev/null && apt-get install -y -qq xfsprogs >/dev/null ;;
-  zyp) zypper -n -q install xfsprogs >/dev/null ;;
+  zyp) zypper -n -q install xfsprogs findutils >/dev/null ;;
   pac) pacman -Sy --noconfirm xfsprogs >/dev/null ;;
   apk) apk add -q xfsprogs xfsprogs-extra ;;
   *) echo "unknown package manager $manager" >&2; exit 2 ;;
@@ -62,6 +62,13 @@ proto() {
   done
 }
 { echo /dev/null; echo 0 0; echo 'd--755 0 0'; proto "$tree"; echo '$'; } > /tmp/proto
+
+# An empty reference would make the test skip this image and pass without
+# having read it, which is how a missing `find` went unnoticed.
+if [ ! -s "/out/$name.ref" ]; then
+  echo "no reference tree was written for $name" >&2
+  exit 1
+fi
 
 rm -f "/out/$name.img"
 truncate -s 1G "/out/$name.img"
