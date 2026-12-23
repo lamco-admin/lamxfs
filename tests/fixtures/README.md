@@ -23,6 +23,8 @@ zstd-compressed `.img.zst` and decompressed in-memory by `tests/oracle.rs`.
 | `v5_dirty_torn.img.zst` | the churn workload, then one byte of the last record flipped | a torn last write: Linux drops that record and the commit in it |
 | `v5_dirty_parent.img.zst` | defaults (xfsprogs 7.1.1), the churn workload and an exchange-range | parent pointers and exchange-range in a dirty log |
 | `v5_bs1k_symlinks.img.zst` | `-b size=1024 -m finobt=0,reflink=0`, filled so every free block is a one-block hole, then symlinks of 968 to 1,023 bytes (`split_symlinks.py`) | a remote symlink's CRC covers its whole extent: five links made first, one extent each, and twenty made last, 19 of them split by Linux over two extents, read back as the kernel returns them |
+| `v5_default_7_3_tiny.img.zst` | stock xfsprogs 7.3.0 (Arch Linux package) defaults, 1 GiB, populated by `-p` with a seven-entry tree | `features_incompat` 0x1eb, metadir on by default, a root directory that stays in the inode with an attribute fork after it |
+| `v5_default_7_1_tiny.img.zst` | stock xfsprogs 7.1.1 (Fedora 44 package) defaults, the same tree | `features_incompat` 0xeb, the same short root directory |
 | `v4_dirty_log.img.zst` | `-m crc=0`, shut down after a log flush | must be refused with `sb_dirty_log` (v5 only replays) |
 | `v5_rtgroups_reject.img.zst` | `-m metadir=1 -r rtdev=...`, first 64 KiB | must be refused with `sb_realtime_device` |
 | `v5_zoned_reject.img.zst` | `-r zoned=1,rgcount=8` (xfsprogs 7.1.1), first 64 KiB | must be refused with `sb_realtime_device` |
@@ -49,6 +51,24 @@ replayed filesystem into the same form. The dirty images are built by shutting
 the filesystem down with `xfs_io -x -c shutdown` (with `-f` when the log should
 hold every finished transaction), which the script only runs on a loop-mounted
 XFS.
+
+The two tiny default-mkfs images aren't rebuilt by `regenerate.sh`: They were
+made once with each distribution's own `mkfs.xfs` in a container, and their
+`.tree` is the tree given to `-p`.
+
+## Real images outside the repository
+
+Images from other mkfs versions, the kernel 7.3 crash images and a few
+thousand-entry trees run to tens of megabytes each, so they aren't committed.
+`tests/real_images.rs` reads them when `LAMXFS_REAL_IMAGES` names a directory
+(or several, separated like `PATH`) of `NAME.img` files, each next to a
+`NAME.ref` or `NAME.qref` tree that Linux produced for it, and reports exact
+reads, designed refusals, false refusals and misreads. Without the variable it
+says it skipped.
+
+```sh
+LAMXFS_REAL_IMAGES=/path/to/images cargo test --release --test real_images -- --nocapture
+```
 
 ## Regenerating
 

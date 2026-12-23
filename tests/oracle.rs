@@ -47,6 +47,8 @@ fn image(name: &str) -> Vec<u8> {
         "v4_dirty_log" => include_bytes!("fixtures/v4_dirty_log.img.zst"),
         "v5_rtgroups_reject" => include_bytes!("fixtures/v5_rtgroups_reject.img.zst"),
         "v5_zoned_reject" => include_bytes!("fixtures/v5_zoned_reject.img.zst"),
+        "v5_default_7_3_tiny" => include_bytes!("fixtures/v5_default_7_3_tiny.img.zst"),
+        "v5_default_7_1_tiny" => include_bytes!("fixtures/v5_default_7_1_tiny.img.zst"),
         "v5_asciici_reject" => include_bytes!("fixtures/v5_asciici_reject.img.zst"),
         "v4_asciici_reject" => include_bytes!("fixtures/v4_asciici_reject.img.zst"),
         other => panic!("unknown fixture {other}"),
@@ -234,6 +236,8 @@ fn recovered_tree(name: &str) -> &'static str {
         "v5_dirty_wrapped" => include_str!("fixtures/v5_dirty_wrapped.tree"),
         "v5_dirty_torn" => include_str!("fixtures/v5_dirty_torn.tree"),
         "v5_dirty_parent" => include_str!("fixtures/v5_dirty_parent.tree"),
+        "v5_default_7_3_tiny" => include_str!("fixtures/v5_default_7_3_tiny.tree"),
+        "v5_default_7_1_tiny" => include_str!("fixtures/v5_default_7_1_tiny.tree"),
         other => panic!("no recovered tree for {other}"),
     }
 }
@@ -348,6 +352,15 @@ fn v5_dirty_torn_replays() {
 #[test]
 fn v5_dirty_parent_replays() {
     check_recovered_tree("v5_dirty_parent");
+}
+
+/// Stock `mkfs.xfs` 7.3.0 (metadata directory trees on, `features_incompat`
+/// 0x1eb) and 7.1.1 (0xeb) on a small tree. The root directory stays in the
+/// inode with an attribute fork after it, which the larger images don't have.
+#[test]
+fn tiny_default_filesystems_read() {
+    check_recovered_tree("v5_default_7_3_tiny");
+    check_recovered_tree("v5_default_7_1_tiny");
 }
 
 /// lamxfs replays only v5 logs.

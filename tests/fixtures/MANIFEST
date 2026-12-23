@@ -81,3 +81,5 @@ v5_wrapped_log|/boot/fragmented|1bd41a33ee07e6af6e420be34bddfd940f58b3941bcbce38
 # v4_asciici_reject versionnum=0xf4a4 ascii-ci on v4; first 64 KiB only
 # v5_dirblk8k features_incompat=0x0000002b dirblklog=1, /d holds 400 names, /boot/remote.link is a 582-byte remote symlink; populated by mkfs -p
 # v5_bs1k_symlinks features_incompat=0x0000002b 1 KiB blocks, 19 of 25 remote symlinks span two extents, the rest one; targets are built by split_symlinks.py's rule
+# v5_default_7_3_tiny features_incompat=0x000001eb stock mkfs.xfs 7.3.0 (Arch Linux), populated by mkfs -p, not the kernel
+# v5_default_7_1_tiny features_incompat=0x000000eb stock mkfs.xfs 7.1.1 (Fedora 44), populated by mkfs -p, not the kernel
