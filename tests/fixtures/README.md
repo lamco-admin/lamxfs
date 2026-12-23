@@ -95,7 +95,13 @@ uuid=...`, xfsprogs 6.18.0) gave a 1 GiB `/boot` and a 19.3 GB root with the sam
 and 4 symlinks, and the root has 100,260 files, 17,210 directories, 10,057
 symlinks and 10 device nodes, the largest directory `/usr/share/man/man3` with
 2,056 entries. The root's 3.8 GB `/swap.img` is past the whole-file read cap, so
-the test compares it by its 1 MiB windows. The images aren't committed.
+the test compares it by its 1 MiB windows. An openSUSE Leap 16.1 install
+(libstorage-ng ran `mkfs.xfs -q -f`, xfsprogs 6.19.0, with SUSE's revert of
+parent pointers and exchange-range) gave a 1 GiB `/boot` and a 19.9 GB root,
+again 0x2b and 0xf. Both read exactly: `/boot` has 360 files, 7 directories
+and 3 symlinks, and the root has 48,174 files (the largest 102 MB, the RPM
+database), 6,539 directories and 6,549 symlinks, the largest directory
+`/usr/share/man/man3` with 1,834 entries. The images aren't committed.
 
 ## Regenerating
 
