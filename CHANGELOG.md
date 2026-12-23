@@ -74,6 +74,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   realtime volume on a filesystem without a metadata directory tree is still
   `sb_realtime_device`.
 
+- **The README says what is refused and what was checked.** The refusal list no
+  longer names per-file encryption, which XFS doesn't have. It says plainly
+  that a v4 filesystem whose log needs replay, which includes one that was
+  idle at the power cut, is refused, and that mounting and unmounting it once
+  under Linux fixes that. It lists each refusal token, why a reader that never
+  writes may skip read-only-compatible features, and the feature masks
+  (0x3, 0xb, 0x2b, 0xeb and 0x1eb) that stock `mkfs.xfs` from xfsprogs 5.0 to
+  7.3 produces, all of which read.
+
 ## [0.1.3] - 2026-10-15
 
 ### Fixed

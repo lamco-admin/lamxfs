@@ -14,10 +14,10 @@
 //! (transparent read-pass-through), and `meta_uuid`. A v5 log that still holds
 //! committed changes (a power cut, a crash) is replayed in memory the way Linux
 //! replays it at mount, so reads see what Linux would show; nothing is written
-//! to the volume. Realtime devices, external logs, a log that can't be
-//! replayed (a v4 one, an unfinished file-mapping change, an unknown log item),
-//! and per-file encryption are rejected with a typed error rather than
-//! mis-read. There is no write path and no `BlockWrite` trait — read-only by
+//! to the volume. Realtime sections (plain, grouped or zoned), external logs,
+//! case-insensitive names, an unfinished `xfs_repair`, and a log that can't be
+//! replayed (a v4 one, an unfinished file-mapping change, an unknown log item)
+//! are rejected with a typed error rather than mis-read. There is no write path and no `BlockWrite` trait — read-only by
 //! construction.
 //!
 //! ## Shape
