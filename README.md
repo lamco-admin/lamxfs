@@ -140,7 +140,7 @@ shape as `lambutter::BlockRead`.
 `#![forbid(unsafe_code)]`. Every on-disk count, offset, and shift is bounds- and
 range-checked before use, so malformed or hostile media yields a typed error
 rather than a panic, out-of-bounds read, or denial-of-boot allocation. Validated
-by fuzzing (`cargo +nightly fuzz run fuzz_open` / `fuzz_walk` / `fuzz_replay`).
+by fuzzing (`cargo +nightly fuzz run fuzz_open` / `fuzz_walk` / `fuzz_replay` / `fuzz_fixture`).
 
 ## Testing
 
@@ -159,15 +159,42 @@ by fuzzing (`cargo +nightly fuzz run fuzz_open` / `fuzz_walk` / `fuzz_replay`).
   larger images, including crash images from a Linux 7.3 guest and default
   images from every distribution's `mkfs.xfs`, and compares each against the
   tree Linux shows; see `tests/fixtures/README.md`.
+- **Real installations** — `tests/real_images.rs` reads large images and
+  compares every directory, file and symlink with the tree Linux shows. Point
+  `LAMXFS_REAL_IMAGES` at a folder of images (each `NAME.img` with a `NAME.ref` listing the tree
+  Linux shows) and run `cargo test --release --test real_images -- --nocapture`.
+  The images were made by the installers of Rocky Linux 9.9 and 10.3, Ubuntu
+  26.04.1, openSUSE Leap 16.1 and Debian 13.8, and by `mkfs.xfs` 7.2.1 on Arch
+  with parent pointers, exchange-range and a metadata directory tree, some of
+  them copied with an unreplayed log. They're too large to ship, so the test
+  skips when the variable isn't set.
+- **Weekly mkfs check** — `.github/workflows/mkfs-defaults.yml` runs every
+  Monday, and on a pull request that changes the reader or the check. On the newest `mkfs.xfs` of Fedora,
+  Arch, Tumbleweed, Debian, Ubuntu and Alpine it makes a default filesystem,
+  fills it with `mkfs.xfs -p` (`tests/mkfs-defaults/make-default-image.sh`), and fails if lamxfs refuses it or reads a
+  different tree. xfsprogs changed its defaults twice in eleven months, and a
+  new default feature bit that lamxfs doesn't know would refuse every new
+  filesystem from that release. The check doesn't cover an xfsprogs release no
+  distribution has packaged, anything a kernel writes, or options an installer
+  passes.
 - **Layer C** — `cargo fuzz` targets over arbitrary and seed-mutated volumes,
-  and over logs replayed on a synthetic volume (`fuzz_replay`).
+  over logs replayed on a synthetic volume (`fuzz_replay`), and over the
+  committed filesystems with patches that land on the blocks the reader parses
+  (`fuzz_fixture`). CI runs each target for a minute on every pull request and
+  weekly, and denies `unwrap`, `expect`, `panic!`, `todo!` and `unreachable!`
+  in library code.
 
 ## Contributing
 
 Issues and pull requests are welcome at
 [github.com/lamco-admin/lamxfs](https://github.com/lamco-admin/lamxfs). A
 change to the read path should come with a fixture: `tests/fixtures/README.md`
-explains how the images are built.
+explains how the images are built. A change that touches how a filesystem is
+recognized should also pass `tests/real_images.rs` over default images from the
+distributions' `mkfs.xfs`, which `tests/mkfs-defaults/make-default-image.sh`
+makes in a container. A fuzz crash goes in as a fixture or a unit test along
+with its fix. CI also needs `cargo fmt --check`, clippy with `-D warnings`
+and no panic sites in library code to pass.
 
 ## License
 

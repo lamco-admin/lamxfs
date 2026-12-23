@@ -8,7 +8,7 @@
 
 [package]
 name = "lamxfs"
-version = "0.1.3"
+version = "0.1.4"
 edition = "2021"
 authors = [
     "Greg Lamberson <greg@lamco.io>",

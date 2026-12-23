@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.4] - 2026-12-23
+
 ### Fixed
 
 - **A crafted log can no longer exhaust memory at open.** Each log record had
@@ -47,7 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `BadCrc` with `crc_dir`, `crc_bmbt` or `crc_symlink`. A remote symlink's CRC
   covers its whole extent, header and target bytes across every block of it,
   so a byte changed in the second block of a two-block symlink is caught and
-  a valid long symlink (over 968 bytes with 1 KiB blocks) reads. When free
+  a valid long symlink (over 968 bytes with 1 KiB blocks) still reads. When free
   space is fragmented Linux splits a target over two extents, each with its
   own header and CRC, and that reads too. A v5 remote symlink extent without
   its header is refused as `symlink_bad_magic` instead of read as raw bytes,
@@ -85,6 +87,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Testing
 
+- The fuzz targets gained `fuzz_fixture`, which patches the committed
+  filesystems on the blocks the reader parses, and CI runs every target for a
+  minute on each pull request and weekly. CI also denies `unwrap`, `expect`,
+  `panic!`, `todo!` and `unreachable!` in library code.
 - A weekly workflow builds a default filesystem with the newest `mkfs.xfs` of
   Fedora, Arch, Tumbleweed, Debian, Ubuntu and Alpine, fills it, and fails if
   lamxfs refuses or misreads it, so a changed mkfs default shows up before a
