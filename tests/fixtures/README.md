@@ -81,7 +81,14 @@ loop mount, both match exactly: `/boot` has 14 files, 5 directories and 1
 symlink, and the root has 26,886 files (the largest 51 MB), 5,285 directories
 and 6,191 symlinks, the largest directory 2,215 entries and names that include
 backslashes. Every file is compared by size and SHA-256, whole and in 1 MiB
-windows. The images aren't committed.
+windows. A Rocky Linux 10.3 install (plain `mkfs.xfs -f`, xfsprogs 6.16.0) gave a
+2 GiB `/boot` and a 16.5 GB root, `features_incompat` 0x2b and
+`features_ro_compat` 0xf (`nrext64` and `rmapbt` on, no parent pointers,
+exchange-range or metadir), also captured clean. Both read exactly: `/boot`
+has 15 files and 5 directories (the largest file 70 MB), and the root has
+26,918 files, 5,258 directories and 6,396 symlinks, the largest directory
+again 2,215 entries. Nothing in either image falls outside the feature masks
+listed in the README. The images aren't committed.
 
 ## Regenerating
 
