@@ -3,12 +3,12 @@
 [![Crates.io](https://img.shields.io/crates/v/lamxfs.svg)](https://crates.io/crates/lamxfs)
 [![Docs.rs](https://docs.rs/lamxfs/badge.svg)](https://docs.rs/lamxfs)
 [![CI](https://github.com/lamco-admin/lamxfs/actions/workflows/ci.yml/badge.svg)](https://github.com/lamco-admin/lamxfs/actions/workflows/ci.yml)
-[![Website](https://img.shields.io/badge/website-lamco.ai-blue.svg)](https://lamco.ai/products/lamboot/)
+[![Website](https://img.shields.io/badge/website-lamco.ai-blue.svg)](https://lamco.ai/open-source/lamboot-filesystems/lamxfs/)
 
 A `no_std`, read-only **XFS** filesystem reader for UEFI bootloaders and other
 pre-OS contexts. Clean-room, memory-safe Rust (`#![forbid(unsafe_code)]`).
 
-- **Website:** [LamBoot](https://lamco.ai/products/lamboot/), the bootloader lamxfs was written for
+- **Website:** [lamxfs on lamco.ai](https://lamco.ai/open-source/lamboot-filesystems/lamxfs/), and [LamBoot](https://lamco.ai/products/lamboot/), the bootloader lamxfs was written for
 - **Documentation:** [docs.rs/lamxfs](https://docs.rs/lamxfs) and the [LamBoot docs](https://lamco.ai/products/lamboot/docs/)
 - **Repository:** [github.com/lamco-admin/lamxfs](https://github.com/lamco-admin/lamxfs)
 - **Company:** [Lamco Development LLC](https://lamco.ai/)
