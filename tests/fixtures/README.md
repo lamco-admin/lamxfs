@@ -101,7 +101,14 @@ parent pointers and exchange-range) gave a 1 GiB `/boot` and a 19.9 GB root,
 again 0x2b and 0xf. Both read exactly: `/boot` has 360 files, 7 directories
 and 3 symlinks, and the root has 48,174 files (the largest 102 MB, the RPM
 database), 6,539 directories and 6,549 symlinks, the largest directory
-`/usr/share/man/man3` with 1,834 entries. The images aren't committed.
+`/usr/share/man/man3` with 1,834 entries. A Debian 13.8 install gave a 1 GiB
+`/boot` and a 19.9 GB root with xfsprogs 6.13.0 and the same 0x2b and 0xf
+masks. The Debian installer doesn't log the `mkfs.xfs` command line, so the
+options in effect are read from the superblocks, which match the plain
+defaults. Both read exactly: `/boot` has 332 files and 5 directories, and the
+root has 20,218 files (the largest 57 MB), 2,558 directories, 2,117 symlinks and
+8 device nodes, the largest directory `/var/lib/dpkg/info` with 1,162 entries.
+The images aren't committed.
 
 ## Regenerating
 

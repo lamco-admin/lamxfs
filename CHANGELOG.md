@@ -94,7 +94,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `tests/real_images.rs` compares lamxfs against Linux's view of large real
   images when `LAMXFS_REAL_IMAGES` names them. A Rocky Linux 9.9 installation's
   `/boot` and root filesystems, a Rocky Linux 10.3 installation's, an Ubuntu 26.04.1
-  installation's, and an openSUSE Leap 16.1 installation's, made by the installers' own `mkfs.xfs` calls, read
+  installation's, an openSUSE Leap 16.1 installation's, and a Debian 13.8
+  installation's, made by the installers' own `mkfs.xfs` calls, read
   identically.
 
 ## [0.1.3] - 2026-10-15

@@ -53,7 +53,7 @@ Checked against what each distribution's own `mkfs.xfs` makes with no options:
 | 0xb | 0x7 | 6.7 (SLES 15 SP7, Leap 15.6) |
 | 0xb | 0xd | 6.1 (Debian 12), 6.4 (RHEL 9 family default, installer-made), 6.12 as built for Amazon Linux 2023 |
 | 0xb | 0xf | 6.6 (Ubuntu 24.04) |
-| 0x2b | 0xf | 6.12 to 6.19 (RHEL 10 family default, installer-made: nrext64 and rmapbt; Fedora 42 and 43, Debian 13, Ubuntu 26.04 installer default for XFS: mkfs.xfs 6.18 with nrext64 and rmapbt; SLES 16; openSUSE Leap 16 installer: mkfs.xfs 6.19 with the SUSE revert of parent pointers and exchange-range) |
+| 0x2b | 0xf | 6.12 to 6.19 (RHEL 10 family default, installer-made: nrext64 and rmapbt; Fedora 42 and 43, Debian 13 installer default: mkfs.xfs 6.13, incompat 0x2b; Ubuntu 26.04 installer default for XFS: mkfs.xfs 6.18 with nrext64 and rmapbt; SLES 16; openSUSE Leap 16 installer: mkfs.xfs 6.19 with the SUSE revert of parent pointers and exchange-range) |
 | 0xeb | 0xf | 7.1 and 7.2 (Fedora 44 and 45, Debian testing) |
 | 0x1eb | 0xf | 7.3 (Arch, Tumbleweed, Alpine edge) |
 
