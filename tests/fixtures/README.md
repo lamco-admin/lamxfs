@@ -110,6 +110,26 @@ root has 20,218 files (the largest 57 MB), 2,558 directories, 2,117 symlinks and
 8 device nodes, the largest directory `/var/lib/dpkg/info` with 1,162 entries.
 The images aren't committed.
 
+An Arch session (Linux 7.3.6, `mkfs.xfs` 7.2.1) made twelve 2 GiB images, all
+read exactly. Four were cleanly unmounted after a 20 second busy workload:
+defaults (0xeb, parent pointers and exchange-range on), `-m metadir=0` (0xeb),
+`-m metadir=1` and `-m uquota,gquota,pquota` (both 0x1eb, the quota inodes in
+the metadata directory), each with about 1,350 to 1,470 entries and a
+directory of 1,270 to 1,377. Four more were copied before any mount, so their
+logs hold transactions Linux hadn't replayed (the first mount logged
+"Starting recovery"): defaults twice, `-m metadir=0` and `-m metadir=1`. For
+those, lamxfs's in-memory replay of the dirty image is compared with what
+Linux shows for the same image after it replayed the log, and the four match
+exactly (401 to 966 files each). The dirty logs hold only buffer, inode and
+inode-chunk items. No exchange-range or attribute intent items were in them, so
+replay of those wasn't exercised here. Without replay, Linux's own view of
+three of the dirty images is an empty root, so every entry read comes from the
+log. The metadir images were read by a Linux 7.3.10 guest, since the 6.12
+host kernel can't mount metadir. Parent pointers sit in each inode's attribute
+fork, which lamxfs steps over, and the metadata directory tree is never read:
+the namespace is rooted at the superblock's root inode. The images aren't
+committed.
+
 ## Regenerating
 
 ```sh

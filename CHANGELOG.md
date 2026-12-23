@@ -96,7 +96,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `/boot` and root filesystems, a Rocky Linux 10.3 installation's, an Ubuntu 26.04.1
   installation's, an openSUSE Leap 16.1 installation's, and a Debian 13.8
   installation's, made by the installers' own `mkfs.xfs` calls, read
-  identically.
+  identically. So do twelve images from an Arch session with `mkfs.xfs` 7.2.1
+  (parent pointers, exchange-range and metadir variants). Eight were cleanly
+  unmounted or replayed by Linux, and four were copied with an unreplayed log,
+  where lamxfs's replay equals what Linux shows after its own.
 
 ## [0.1.3] - 2026-10-15
 
