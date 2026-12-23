@@ -75,7 +75,8 @@ fixtures!(
     "v5_dirty_parent",
     "v5_dirblk8k",
     "v4_legacy",
-    "v5_nrext64_upgraded"
+    "v5_nrext64_upgraded",
+    "v5_bs1k_symlinks"
 );
 
 struct Patched {
